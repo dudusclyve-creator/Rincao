@@ -7,7 +7,7 @@ import { PixQr } from '@/components/PixQr';
 // Pago, sem taxa e sem webhook. O QR cobra o valor do pedido e quem confirma o
 // recebimento e o operador (depois de conferir no banco).
 export function PixChargeModal({ charge, onConfirmed, onClose }: {
-  charge: { orderId: string; number: number; total: number; payload: string; merchant?: string };
+  charge: { orderId: string; number: number; total: number; orderTotal?: number; split?: boolean; payload: string; merchant?: string };
   onConfirmed: (r: any) => void;
   onClose: () => void;
 }) {
@@ -59,6 +59,11 @@ export function PixChargeModal({ charge, onConfirmed, onClose }: {
 
         <p className="text-3xl font-black text-white mt-3">{BRL(Number(charge.total || 0))}</p>
         <p className="text-[10px] font-bold mt-1" style={{ color: '#4ade80' }}>PIX • 0% de taxa — cai direto na sua chave</p>
+        {charge.split && (
+          <p className="text-[10px] font-bold mt-1 rounded-lg py-1.5 px-2" style={{ background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
+            Total do pedido {BRL(Number(charge.orderTotal || 0))} — o QR cobra só a parte PIX ({BRL(Number(charge.total || 0))})
+          </p>
+        )}
 
         <div className="flex justify-center mt-3 rounded-xl bg-white p-2">
           <PixQr value={charge.payload} size={210} />
@@ -82,8 +87,16 @@ export function PixChargeModal({ charge, onConfirmed, onClose }: {
           </button>
         ) : (
           <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)' }}>
-            <p className="text-[11px] font-bold text-white">Confirma o recebimento de {BRL(Number(charge.total || 0))}?</p>
-            <p className="text-[10px] text-gray-400 mt-0.5">O pedido fica como pago em PIX e entra no caixa.</p>
+            <p className="text-[11px] font-bold text-white">
+              {charge.split
+                ? `Confirma o recebimento do PIX de ${BRL(Number(charge.total || 0))}?`
+                : `Confirma o recebimento de ${BRL(Number(charge.total || 0))}?`}
+            </p>
+            <p className="text-[10px] text-gray-400 mt-0.5">
+              {charge.split
+                ? `O pedido inteiro (${BRL(Number(charge.orderTotal || 0))}) fica como pago e entra no caixa (PIX + as outras formas).`
+                : 'O pedido fica como pago em PIX e entra no caixa.'}
+            </p>
             <div className="flex gap-2 mt-2">
               <button onClick={() => setAsk(false)} disabled={confirming} className="flex-1 py-2 rounded-lg text-[11px] font-bold" style={{ background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>
                 Voltar

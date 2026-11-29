@@ -334,6 +334,60 @@ function PixPdvModal({ sale, cardFees, onApproved, onCancel, onSwitch }: {
   );
 }
 
+// PIX manual no PDV (chave da loja): mostra o QR do valor e o operador confirma
+// o recebimento para finalizar a venda. Sem Mercado Pago, sem taxa.
+function PixStaticPdvModal({ sale, onConfirm, onClose }: {
+  sale: { total: number; payload: string; merchant?: string; part?: boolean };
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(String(sale?.payload || '')); } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = String(sale?.payload || '');
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      } catch {}
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-2xl p-5 text-center" style={{ background: '#241016', border: '1px solid #3a2028', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-left min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400/70">PIX na chave da loja</p>
+            <h3 className="text-sm font-black text-white">{sale?.part ? 'Parte PIX do pagamento' : 'Cobrança PIX'}</h3>
+            {sale?.merchant && <p className="text-[10px] text-gray-400 mt-0.5 truncate">{sale.merchant}</p>}
+          </div>
+          <button onClick={onClose} title="Fechar" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white" style={{ background: 'rgba(255,255,255,0.06)' }}>✕</button>
+        </div>
+        <p className="text-3xl font-black text-white mt-3">{BRL(Number(sale?.total || 0))}</p>
+        <p className="text-[10px] font-bold mt-1" style={{ color: '#4ade80' }}>PIX • 0% de taxa — cai direto na sua chave</p>
+        <div className="flex justify-center mt-3 rounded-xl bg-white p-2">
+          <PixQr value={sale?.payload} size={210} />
+        </div>
+        <button onClick={copy} className="w-full mt-3 py-2.5 rounded-xl text-xs font-bold transition-all"
+          style={copied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>
+          {copied ? '✅ Código copiado' : '📋 Copiar código copia e cola'}
+        </button>
+        <p className="text-[10px] text-gray-500 mt-2 leading-snug">
+          O sistema não confirma sozinho. Confira o valor na conta e confirme para finalizar e imprimir a comanda.
+        </p>
+        <button onClick={onConfirm} className="w-full mt-3 py-3 rounded-xl text-sm font-black text-white pdv-btn-hover"
+          style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', boxShadow: '0 4px 20px rgba(22,163,74,0.3)' }}>
+          ✅ Já recebi o PIX — finalizar venda
+        </button>
+        <button onClick={onClose} className="w-full mt-2 py-2 text-[10px] font-bold text-gray-500 hover:text-white transition-colors">
+          Voltar sem finalizar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function loadPdvState() {
   if (typeof window === 'undefined') return null;
   try { return JSON.parse(localStorage.getItem(PDV_STORAGE_KEY) || 'null'); } catch { return null; }
@@ -362,6 +416,10 @@ export default function PDV() {
   const [changeFor, setChangeFor] = useState(0);
   // PIX automatico: venda fica aberta esperando o Mercado Pago confirmar
   const [pixSale, setPixSale] = useState<any>(null);
+  // Mercado Pago ligado? Se nao estiver, o "Gerar QR" usa o PIX da chave da
+  // loja (BR Code) e o operador confirma o recebimento na mao.
+  const [pixAutoOn, setPixAutoOn] = useState(false);
+  const [pixStatic, setPixStatic] = useState<{ total: number; payload: string; merchant?: string; part?: boolean } | null>(null);
   const [showReceive, setShowReceive] = useState(false);
   const pixPrintRef = useRef<{ pages: string[]; orderId: string; base?: any } | null>(null);
   const [splitPayment, setSplitPayment] = useState(false);
@@ -408,6 +466,7 @@ export default function PDV() {
         credit: Number(s.cardFeeCredit ?? 3.9),
         debit: Number(s.cardFeeDebit ?? 1.9),
       });
+      setPixAutoOn(!!(s.pixConfigured && s.pixEnabled));
     }).catch(() => {});
   }, []);
 
@@ -450,6 +509,10 @@ export default function PDV() {
   // PIX automatico: balcao, retirada e mesa do PDV abrem o QR na tela para o
   // cliente escanear. Pagamento dividido continua no fluxo manual.
   const pixAutoHere = payment === 'pix' && !splitPayment && (type === 'balcao' || type === 'retirada' || type === 'mesa');
+  // parte PIX do pagamento dividido (o QR cobra so ela)
+  const pixPartAmount = splitPayment
+    ? Math.round(payments.filter((p) => p.method === 'pix').reduce((s, p) => s + Number(p.amount || 0), 0) * 100) / 100
+    : 0;
   const saleTableLabel = type === 'mesa'
     ? (() => {
         const t = tables.find((x: any) => x.id === selectedTable);
@@ -668,6 +731,20 @@ export default function PDV() {
     } finally {
       setFinishing(false);
     }
+  };
+
+  // "Gerar QR": com Mercado Pago ligado usa o fluxo automatico; sem ele, mostra
+  // o BR Code na chave da loja e o operador confirma o recebimento na mao.
+  // No pagamento dividido o QR cobra somente a parte em PIX.
+  const startPix = async (amount: number, part = false) => {
+    if (!(amount > 0)) { showToast('Valor invalido para o PIX', 'error'); return; }
+    if (pixAutoOn && !part) { finish(true); return; }
+    const r = await fetch('/api/pix/static', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount }),
+    }).then((x) => x.json()).catch(() => null);
+    if (!r || r.error) { showToast(r?.error || 'Nao foi possivel gerar o QR PIX', 'error', 6000); return; }
+    setPixStatic({ total: Number(r.total || amount), payload: r.payload, merchant: r.merchant, part });
   };
 
   const scrollCats = (dir: number) => cats.scrollPage(dir);
@@ -1262,7 +1339,7 @@ export default function PDV() {
                   <span className="text-2xl font-black text-white">Total</span>
                   <span className="text-2xl font-black text-white">{BRL(total)}</span>
                 </div>
-                <button onClick={() => finish(true)}
+                <button onClick={() => (pixAutoHere ? startPix(total) : finish(true))}
                   disabled={!cart.length || finishing || (type === 'mesa' && !selectedTable) || (type === 'entrega' && (!deliveryCity || !deliveryBairro))}
                   className="w-full py-4 rounded-xl text-base font-bold text-white disabled:opacity-30 disabled:cursor-not-allowed pdv-btn-hover"
                   style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
@@ -1277,8 +1354,24 @@ export default function PDV() {
                       Só finalizar o pedido
                     </button>
                     <p className="text-[10px] text-center text-gray-500 mt-2 leading-snug">
-                      <b style={{ color: '#fb7185' }}>Gerar QR:</b> abre na tela{saleTableLabel ? ` para a ${saleTableLabel}` : ''} — o cliente escaneia e a comanda imprime quando o banco confirmar.{' '}
+                      <b style={{ color: '#fb7185' }}>Gerar QR:</b>{' '}
+                      {pixAutoOn
+                        ? <>abre na tela{saleTableLabel ? ` para a ${saleTableLabel}` : ''} — o cliente escaneia e a comanda imprime quando o banco confirmar.</>
+                        : <>mostra o QR na chave da loja (sem taxa) — você confirma o recebimento e a comanda imprime.</>}{' '}
                       <b style={{ color: '#9ca3af' }}>Só finalizar:</b> registra a venda na hora, sem cobrança automática (PIX por fora).
+                    </p>
+                  </>
+                )}
+                {splitPayment && pixPartAmount > 0 && (
+                  <>
+                    <button onClick={() => startPix(pixPartAmount, true)}
+                      disabled={!cart.length || finishing || (type === 'mesa' && !selectedTable) || (type === 'entrega' && (!deliveryCity || !deliveryBairro))}
+                      className="w-full mt-2 py-3 rounded-xl text-sm font-bold disabled:opacity-30 disabled:cursor-not-allowed pdv-btn-hover"
+                      style={{ background: 'rgba(34,197,94,0.1)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
+                      📱 QR PIX da parte ({BRL(pixPartAmount)})
+                    </button>
+                    <p className="text-[10px] text-center text-gray-500 mt-2 leading-snug">
+                      Pagamento dividido: o QR cobra só a parte em PIX ({BRL(pixPartAmount)}); o restante você recebe na outra forma.
                     </p>
                   </>
                 )}
@@ -1300,6 +1393,15 @@ export default function PDV() {
 
       {/* PIX automatico: QR com valor, confirmacao pelo Mercado Pago */}
       {pixSale && <PixPdvModal sale={pixSale} cardFees={cardFees} onApproved={finishPixSale} onCancel={cancelPixSale} onSwitch={switchPixSale} />}
+
+      {/* PIX na chave da loja (sem Mercado Pago): operador confirma e finaliza */}
+      {pixStatic && (
+        <PixStaticPdvModal
+          sale={pixStatic}
+          onConfirm={() => { setPixStatic(null); finish(false); }}
+          onClose={() => setPixStatic(null)}
+        />
+      )}
 
       {/* Caixa fechado: a venda nao foi criada */}
       {cashWarn && (

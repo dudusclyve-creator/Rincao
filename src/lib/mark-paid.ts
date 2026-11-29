@@ -1,9 +1,13 @@
 import { prisma } from '@/lib/db';
 import { cancelPixPayment, getPixConfig, syncPixOrder } from '@/lib/pix';
+import { parsePayments } from '@/lib/payments';
 
 // Marca um pedido como pago na mao (conferencia humana): usado no botao
 // "Marcar pago" de Pedidos e no PIX manual. Nao cria cobranca nenhuma e nao
 // cobra taxa: registra o valor da venda no caixa aberto e fecha o pagamento.
+//
+// Pagamento dividido ("pix:20,dinheiro:38") tambem pode ser confirmado: cada
+// parte entra no caixa na sua forma, sem duplicar a venda.
 
 export const MANUAL_METHODS = ['dinheiro', 'pix', 'debito', 'credito'];
 
@@ -27,14 +31,18 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
   if (!order) return { ok: false, error: 'Pedido nao encontrado', status: 404 };
   if (order.paidAt) return { ok: true, alreadyPaid: true, number: order.number, amount: Number(order.total || 0) };
 
-  if (String(order.payment || '').includes(',')) {
-    return { ok: false, error: 'Pedido com pagamento dividido — ajuste pelo Editar pedido', status: 400 };
+  const payStr = String(order.payment || '');
+  const split = payStr.includes(',');
+  const saleTotal = saleValue(order);
+  const splitParts = split ? parsePayments(payStr, saleTotal) : [];
+  if (split && splitParts.length === 0) {
+    return { ok: false, error: 'Pedido com pagamento dividido sem valores — ajuste pelo Editar pedido', status: 400 };
   }
 
-  const pay = method || (MANUAL_METHODS.includes(String(order.payment || '')) ? String(order.payment) : 'dinheiro');
+  const pay = split ? 'dividido' : (method || (MANUAL_METHODS.includes(payStr) ? payStr : 'dinheiro'));
 
   // confere o Mercado Pago antes: pode ter caido enquanto o operador olhava
-  if (order.pixPaymentId) {
+  if (!split && order.pixPaymentId) {
     const r = await syncPixOrder(order.id).catch(() => null);
     if (r?.status === 'approved') {
       return { ok: true, alreadyPaid: true, number: order.number, amount: Number(order.total || 0) };
@@ -46,8 +54,12 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
   // valor que entrou de verdade: sem a taxa do cartao (ela e da maquininha).
   // Se o pagamento nao e cartao, a taxa do cartao sai do pedido.
   const isCard = pay === 'debito' || pay === 'credito';
-  const amount = Math.round(Math.max(0, isCard ? Number(order.total || 0) - Number(order.cardFee || 0) : saleValue(order)) * 100) / 100;
-  const total = Math.round(Math.max(0, isCard ? Number(order.total || 0) : saleValue(order)) * 100) / 100;
+  const amount = split
+    ? saleTotal
+    : Math.round(Math.max(0, isCard ? Number(order.total || 0) - Number(order.cardFee || 0) : saleTotal) * 100) / 100;
+  const total = split
+    ? saleTotal
+    : Math.round(Math.max(0, isCard ? Number(order.total || 0) : saleTotal) * 100) / 100;
   if (!(total > 0)) return { ok: false, error: 'Pedido sem valor', status: 400 };
 
   const rest = await prisma.restaurant.findUnique({ where: { id: 'single' }, select: { autoAccept: true } }).catch(() => null);
@@ -63,8 +75,8 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
       where: { id: order.id, paidAt: null },
       data: {
         paidAt: new Date(),
-        payment: pay,
-        cardFee: isCard ? Number(order.cardFee || 0) : 0,
+        ...(split ? {} : { payment: pay }),
+        cardFee: split ? Number(order.cardFee || 0) : (isCard ? Number(order.cardFee || 0) : 0),
         total,
         pixStatus: 'approved',
         pixQr: null,
@@ -90,12 +102,24 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
     }
 
     await tx.payment.deleteMany({ where: { orderId: order.id } });
-    await tx.payment.create({ data: { orderId: order.id, method: pay, amount } });
+    if (split) {
+      await tx.payment.createMany({ data: splitParts.map((p) => ({ orderId: order.id, method: p.method, amount: p.amount })) });
+    } else {
+      await tx.payment.create({ data: { orderId: order.id, method: pay, amount } });
+    }
 
     if (open?.id) {
       const inOpen = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda', registerId: open.id } });
       const anywhere = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda' } });
-      if (inOpen > 0) {
+      if (split) {
+        // uma venda por pedido, uma linha por forma de pagamento
+        if (inOpen > 0) await tx.cashMovement.deleteMany({ where: { orderId: order.id, kind: 'venda', registerId: open.id } });
+        if (inOpen > 0 || !anywhere) {
+          for (const p of splitParts) {
+            await tx.cashMovement.create({ data: { registerId: open.id, kind: 'venda', method: p.method, amount: p.amount, reason, orderId: order.id } });
+          }
+        }
+      } else if (inOpen > 0) {
         await tx.cashMovement.updateMany({ where: { orderId: order.id, kind: 'venda', registerId: open.id }, data: { method: pay, amount } });
       } else if (!anywhere) {
         await tx.cashMovement.create({ data: { registerId: open.id, kind: 'venda', method: pay, amount, reason, orderId: order.id } });
@@ -122,5 +146,5 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
 }
 
 export function methodLabel(m: string) {
-  return m === 'dinheiro' ? 'Dinheiro' : m === 'pix' ? 'PIX' : m === 'debito' ? 'Débito' : 'Crédito';
+  return m === 'dinheiro' ? 'Dinheiro' : m === 'pix' ? 'PIX' : m === 'debito' ? 'Débito' : m === 'credito' ? 'Crédito' : 'Dividido';
 }

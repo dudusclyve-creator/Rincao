@@ -98,6 +98,13 @@ function parsePayParts(raw: string): { method: string; amount: number }[] {
     });
 }
 
+// Pedido dividido que inclui PIX: o QR cobra so a parte em PIX.
+function hasPixPart(payment: string): boolean {
+  const s = String(payment || '');
+  if (!s.includes(',')) return true;
+  return parsePayParts(s).some((p) => p.method === 'pix');
+}
+
 function payToString(parts: { method: string; amount: number }[]): string {
   return parts
     .filter((p) => Number(p.amount || 0) > 0)
@@ -339,7 +346,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
         <button title="Imprimir pedido" onClick={(e) => { e.stopPropagation(); onPrint(o); }} className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
           <Printer size={13} />
         </button>
-        {!o.paidAt && !String(o.payment || '').includes(',') && Number(o.total) > 0 && (
+        {!o.paidAt && Number(o.total) > 0 && (!String(o.payment || '').includes(',') || hasPixPart(o.payment)) && (
           <button title="Cobrar PIX (QR manual, sem taxa)" onClick={(e) => { e.stopPropagation(); onPix?.(o); }} className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>
             <QrCode size={13} />
           </button>
@@ -595,9 +602,9 @@ export default function Pedidos() {
 
   // PIX manual: pega o "copia e cola" na chave da loja (sem taxa, sem webhook).
   // A confirmacao do recebimento e feita na mao, dentro do proprio modal.
+  // Pagamento dividido: o QR cobra somente a parte em PIX.
   const openPix = async (o: any) => {
     if (o.paidAt) { showToast('Este pedido ja esta pago.', 'error'); return; }
-    if (String(o.payment || '').includes(',')) { showToast('Pedido com pagamento dividido — gere o PIX pelo PDV.', 'error'); return; }
     const r = await fetch('/api/pix/static', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -610,7 +617,8 @@ export default function Pedidos() {
   const pixConfirmed = (r: any) => {
     setPixCharge(null);
     if (r?.alreadyPaid) showToast(`Pedido #${r.number} ja estava pago em PIX.`, 'success');
-    else showToast(`PIX confirmado — pedido #${r?.number} pago e lancado no caixa.`, 'success', 5000);
+    else if (r?.method === 'dividido') showToast(`Pagamento do pedido #${r?.number} confirmado e lancado no caixa.`, 'success', 5000);
+    else showToast(`PIX confirmado - pedido #${r?.number} pago e lancado no caixa.`, 'success', 5000);
     load(true);
   };
 
@@ -1321,7 +1329,7 @@ export default function Pedidos() {
 
       {ctxMenu && (() => {
         const o = ctxMenu.o;
-        const canPix = !o.paidAt && !String(o.payment || '').includes(',') && Number(o.total) > 0;
+        const canPix = !o.paidAt && Number(o.total) > 0 && (!String(o.payment || '').includes(',') || hasPixPart(o.payment));
         return (
           <>
             <div className="fixed inset-0 z-[70]" onClick={() => setCtxMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null); }} />
