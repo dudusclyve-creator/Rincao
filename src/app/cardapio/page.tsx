@@ -244,7 +244,7 @@ export default function CardapioPage() {
   const totalItems = cart.items.reduce((s: number, i: any) => s + i.qty, 0);
 
   return (
-    <div className="min-h-screen overflow-x-hidden" style={{ background: C.bg, color: C.textLight }}>
+    <div className="font-menu min-h-screen overflow-x-hidden" style={{ background: C.bg, color: C.textLight }}>
       {/* ===== HEADER FIXO ===== */}
       <header className="sticky top-0 z-30 backdrop-blur" style={{ background: C.bg + 'f0' }}>
         <div className="max-w-[1400px] mx-auto px-4 lg:px-8 h-12 flex items-center justify-between">
@@ -402,13 +402,15 @@ export default function CardapioPage() {
                           <div className="min-w-0">
                             {p.promoPrice ? (
                               <>
-                                <p className="text-[9px] sm:text-[10px] font-bold leading-none" style={{ color: '#f87171' }}>
+                                <p className="text-[10px] sm:text-[11px] font-semibold leading-none" style={{ color: '#f87171' }}>
                                   De <s className="font-extrabold">{BRL(p.price)}</s> por
                                 </p>
-                                <p className="font-extrabold text-base sm:text-lg lg:text-xl leading-tight mt-0.5" style={{ color: '#22c55e' }}>{BRL(price)}</p>
-                                <span className="inline-flex items-center rounded px-1.5 py-0.5 mt-1 text-[8px] sm:text-[9px] font-black" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
-                                  Economize {BRL(p.price - p.promoPrice)}
-                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                  <p className="font-extrabold text-lg sm:text-xl lg:text-2xl leading-tight tabular-nums" style={{ color: '#22c55e' }}>{BRL(price)}</p>
+                                  <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black tabular-nums" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
+                                    Economize {BRL(p.price - p.promoPrice)}
+                                  </span>
+                                </div>
                               </>
                             ) : (
                               <p className="font-extrabold text-xs sm:text-sm lg:text-base" style={{ color: C.textPrice }}>{BRL(price)}</p>
