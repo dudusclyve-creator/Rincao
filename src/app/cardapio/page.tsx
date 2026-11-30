@@ -382,7 +382,7 @@ export default function CardapioPage() {
                         <div className="w-full h-full rounded-lg overflow-hidden" style={{ filter: soldOut ? 'grayscale(0.5) brightness(0.8)' : 'none' }}>
                           {p.photoUrl ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" /> : <span className="flex items-center justify-center h-full text-2xl sm:text-3xl" style={{ color: C.textMuted }}>{EMOJI[p.category?.name] || '🍽'}</span>}
                         </div>
-                        {p.promoPrice && <span className="absolute top-0 left-0 rounded-br-lg rounded-tl-lg px-1 sm:px-1.5 py-0.5 text-[8px] sm:text-[9px] font-bold text-white bg-red-600 z-10">-{Math.round(Math.abs((p.promoPrice - p.price) / p.price) * 100)}%</span>}
+                        {p.promoPrice && <span className="absolute top-0 left-0 rounded-br-lg rounded-tl-lg px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((p.promoPrice - p.price) / p.price) * 100)}%</span>}
                       </div>
                       {soldOut && <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 rounded-md px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-bold text-white bg-red-600 shadow-lg z-10">Indisponível</span>}
                       <div className="flex-1 min-w-0 flex flex-col justify-between" style={{ opacity: soldOut ? 0.5 : 1 }}>
@@ -398,12 +398,25 @@ export default function CardapioPage() {
                           </div>
                           <p className="text-[9px] sm:text-[10px] lg:text-[11px] line-clamp-2 mt-0.5 leading-relaxed" style={{ color: C.textDesc }}>{titleCase(p.description)}</p>
                         </div>
-                        <div className="flex items-center gap-1.5 sm:gap-2 pr-8">
-                          <p className="font-extrabold text-xs sm:text-sm lg:text-base" style={{ color: p.promoPrice ? '#22c55e' : C.textPrice }}>{BRL(price)} {p.promoPrice && <s className="font-normal text-[9px] sm:text-[10px]" style={{ color: C.textMuted }}>{BRL(p.price)}</s>}</p>
-                          <div className="sm:hidden flex items-center gap-0.5 flex-wrap">
+                        <div className="flex items-end justify-between gap-1.5 pr-8">
+                          <div className="min-w-0">
+                            {p.promoPrice ? (
+                              <>
+                                <p className="text-[9px] sm:text-[10px] font-bold leading-none" style={{ color: '#f87171' }}>
+                                  De <s className="font-extrabold">{BRL(p.price)}</s> por
+                                </p>
+                                <p className="font-extrabold text-base sm:text-lg lg:text-xl leading-tight mt-0.5" style={{ color: '#22c55e' }}>{BRL(price)}</p>
+                                <span className="inline-flex items-center rounded px-1.5 py-0.5 mt-1 text-[8px] sm:text-[9px] font-black" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
+                                  Economize {BRL(p.price - p.promoPrice)}
+                                </span>
+                              </>
+                            ) : (
+                              <p className="font-extrabold text-xs sm:text-sm lg:text-base" style={{ color: C.textPrice }}>{BRL(price)}</p>
+                            )}
+                          </div>
+                          <div className="sm:hidden flex items-center gap-0.5 flex-wrap justify-end shrink-0">
                             {p.newArrival && <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #15803d, #22c55e)' }}>✨ Novidade</span>}
                             {p.bestSeller && <span className="badge-popular inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #c2410c, #f59e0b)' }}>🔥 Popular</span>}
-                            {p.promoPrice && <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #b45309, #f59e0b)' }}>Promoção</span>}
                           </div>
                         </div>
                       </div>
