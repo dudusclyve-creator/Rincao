@@ -657,20 +657,32 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.15)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="relative h-56 overflow-hidden rounded-t-2xl" style={{ background: '#f5f5f5' }}>
+      <div className="relative w-full max-w-3xl rounded-2xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.15)' }} onClick={(e) => e.stopPropagation()}>
+        <button onClick={onClose} className="absolute top-3 right-3 z-30 w-9 h-9 rounded-full flex items-center justify-center text-sm text-white/80 hover:text-white hover:bg-black/30 transition-all duration-200" style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(8px)' }}>✕</button>
+
+        {/* imagem completa, à esquerda no desktop */}
+        <div className="relative h-56 sm:h-72 md:h-auto md:w-[46%] md:min-h-[460px] shrink-0 flex items-center justify-center overflow-hidden" style={{ background: '#f3ede6' }}>
           {product.photoUrl
-            ? <img src={product.photoUrl} className="w-full h-full object-cover" alt="" />
-            : <div className="w-full h-full flex items-center justify-center text-6xl text-gray-300">{EMOJI[product.category?.name] || '🍽'}</div>}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-          <button onClick={onClose} className="absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center text-sm text-white/70 hover:text-white hover:bg-black/20 transition-all duration-200" style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)' }}>✕</button>
-          <div className="absolute bottom-4 left-5 right-5">
-            <h2 className="text-lg font-bold text-white tracking-wide">{titleCase(product.name)}</h2>
-            <p className="text-xs mt-0.5 text-white/60 leading-relaxed">{titleCase(product.description)}</p>
-            <p className="font-bold text-xl mt-1.5 text-white">{BRL(price)} {product.promoPrice && <s className="font-normal text-xs text-white/40">{BRL(product.price)}</s>}</p>
-          </div>
+            ? <img src={product.photoUrl} className="w-full h-full object-contain" alt={titleCase(product.name)} />
+            : <div className="w-full h-full flex items-center justify-center text-6xl text-gray-300" style={{ background: 'linear-gradient(135deg, #f7f2ec, #eadfd3)' }}>{EMOJI[product.category?.name] || '🍽'}</div>}
+          {product.promoPrice && <span className="absolute top-3 left-3 rounded-lg px-2 py-1 text-[11px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((product.promoPrice - product.price) / product.price) * 100)}%</span>}
         </div>
-        <div className="p-5">
+
+        {/* detalhes */}
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto p-5 md:max-h-[90vh]">
+          <div className="pr-10">
+            <h2 className="text-xl font-bold tracking-wide" style={{ color: '#3a2515' }}>{titleCase(product.name)}</h2>
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: '#a08066' }}>{titleCase(product.description)}</p>
+            <div className="flex items-center gap-2 flex-wrap mt-2.5">
+              <span className="font-extrabold text-2xl tabular-nums" style={{ color: '#6b3a1f' }}>{BRL(price)}</span>
+              {product.promoPrice && (
+                <>
+                  <s className="text-sm font-semibold tabular-nums" style={{ color: '#b8906a' }}>{BRL(product.price)}</s>
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-black" style={{ background: '#eaf7ee', color: '#15803d', border: '1px solid #bbf7d0' }}>Economize {BRL(product.price - product.promoPrice)}</span>
+                </>
+              )}
+            </div>
+          </div>
           {groups.map((g: any) => (
             <div key={g.id} className="mt-4 rounded-xl p-3.5 bg-gray-50 border border-gray-100">
               <p className="font-semibold text-xs text-gray-900">{titleCase(g.name)} {g.required && <span className="text-red-500">*obrigatório</span>} <span className="text-gray-400">({(sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0)}/{g.maxSel})</span></p>
@@ -701,11 +713,8 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
               onAdded();
             }} className="flex-1 rounded-xl py-3 text-xs font-bold text-white disabled:opacity-30 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Adicionar • {BRL(total)}</button>
           </div>
-        </div>
-
-        {drinks.length > 0 && (<>
-          <div className="px-5 pb-5">
-            <div className="pt-4 border-t border-gray-100">
+          {drinks.length > 0 && (
+            <div className="pt-4 mt-4 border-t border-gray-100">
               <p className="text-[10px] font-semibold tracking-widest mb-2.5" style={{ color: '#b8906a' }}>Que tal adicionar?</p>
               <div className="relative">
                 <button onClick={() => drinksRef.current?.scrollBy({ left: -200, behavior: 'smooth' })} className="absolute left-0 top-0 bottom-0 z-10 w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&lsaquo;</button>
@@ -724,8 +733,8 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
                 <button onClick={() => drinksRef.current?.scrollBy({ left: 200, behavior: 'smooth' })} className="absolute right-0 top-0 bottom-0 z-10 w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&rsaquo;</button>
               </div>
             </div>
-          </div>
-        </>)}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1209,5 +1218,6 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     </div>
   );
 }
+
 
 
