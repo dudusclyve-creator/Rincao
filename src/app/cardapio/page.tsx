@@ -657,84 +657,98 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="relative w-full max-w-3xl rounded-2xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.15)' }} onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute top-3 right-3 z-30 w-9 h-9 rounded-full flex items-center justify-center text-sm text-white/80 hover:text-white hover:bg-black/30 transition-all duration-200" style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(8px)' }}>✕</button>
+      <div className="relative w-full max-w-3xl rounded-2xl max-h-[90vh] overflow-hidden flex flex-col" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.15)' }} onClick={(e) => e.stopPropagation()}>
+        <button onClick={onClose} className="absolute top-3 right-3 z-40 w-9 h-9 rounded-full flex items-center justify-center text-sm text-white/80 hover:text-white hover:bg-black/30 transition-all duration-200" style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)' }}>✕</button>
 
-        {/* imagem completa, à esquerda no desktop */}
-        <div className="relative h-56 sm:h-72 md:h-auto md:w-[46%] md:min-h-[460px] shrink-0 flex items-center justify-center overflow-hidden" style={{ background: '#f3ede6' }}>
-          {product.photoUrl
-            ? <img src={product.photoUrl} className="w-full h-full object-contain" alt={titleCase(product.name)} />
-            : <div className="w-full h-full flex items-center justify-center text-6xl text-gray-300" style={{ background: 'linear-gradient(135deg, #f7f2ec, #eadfd3)' }}>{EMOJI[product.category?.name] || '🍽'}</div>}
-          {product.promoPrice && <span className="absolute top-3 left-3 rounded-lg px-2 py-1 text-[11px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((product.promoPrice - product.price) / product.price) * 100)}%</span>}
-        </div>
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          {/* imagem completa, à esquerda no desktop */}
+          <div className="relative h-44 sm:h-60 md:h-auto md:w-[46%] shrink-0 flex items-center justify-center overflow-hidden" style={{ background: '#f3ede6' }}>
+            {product.photoUrl
+              ? <img src={product.photoUrl} className="w-full h-full object-contain" alt={titleCase(product.name)} />
+              : <div className="w-full h-full flex items-center justify-center text-6xl text-gray-300" style={{ background: 'linear-gradient(135deg, #f7f2ec, #eadfd3)' }}>{EMOJI[product.category?.name] || '🍽'}</div>}
+            {product.promoPrice && <span className="absolute top-3 left-3 rounded-lg px-2 py-1 text-[11px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((product.promoPrice - product.price) / product.price) * 100)}%</span>}
+          </div>
 
-        {/* detalhes */}
-        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto p-5 md:max-h-[90vh]">
-          <div className="pr-10">
-            <h2 className="text-xl font-bold tracking-wide" style={{ color: '#3a2515' }}>{titleCase(product.name)}</h2>
-            <p className="text-xs mt-1 leading-relaxed" style={{ color: '#a08066' }}>{titleCase(product.description)}</p>
-            <div className="flex items-center gap-2 flex-wrap mt-2.5">
-              <span className="font-extrabold text-2xl tabular-nums" style={{ color: '#6b3a1f' }}>{BRL(price)}</span>
-              {product.promoPrice && (
-                <>
-                  <s className="text-sm font-semibold tabular-nums" style={{ color: '#b8906a' }}>{BRL(product.price)}</s>
-                  <span className="rounded px-1.5 py-0.5 text-[10px] font-black" style={{ background: '#eaf7ee', color: '#15803d', border: '1px solid #bbf7d0' }}>Economize {BRL(product.price - product.promoPrice)}</span>
-                </>
-              )}
+          {/* detalhes */}
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5">
+            <div className="pr-10">
+              <h2 className="text-xl font-bold tracking-wide" style={{ color: '#3a2515' }}>{titleCase(product.name)}</h2>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: '#a08066' }}>{titleCase(product.description)}</p>
+              <div className="flex items-center gap-2 flex-wrap mt-2.5">
+                <span className="font-extrabold text-2xl tabular-nums" style={{ color: '#6b3a1f' }}>{BRL(price)}</span>
+                {product.promoPrice && (
+                  <>
+                    <s className="text-sm font-semibold tabular-nums" style={{ color: '#b8906a' }}>{BRL(product.price)}</s>
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-black" style={{ background: '#eaf7ee', color: '#15803d', border: '1px solid #bbf7d0' }}>Economize {BRL(product.price - product.promoPrice)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {groups.map((g: any) => {
+              const count = (sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0);
+              return (
+                <div key={g.id} className="mt-4 rounded-xl overflow-hidden" style={{ background: '#f8f1e9', border: '1px solid #e6d6c4' }}>
+                  <div className="flex items-center flex-wrap gap-1.5 px-3.5 pt-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#6b3a1f' }}>{titleCase(g.name)}</p>
+                    <span className="rounded px-1.5 py-0.5 text-[9px] font-black tabular-nums" style={{ background: count > 0 ? '#6b3a1f' : '#ecdfd0', color: count > 0 ? '#fff' : '#8b5e3a' }}>{count}/{g.maxSel}</span>
+                    {g.required && <span className="rounded px-1.5 py-0.5 text-[9px] font-black" style={{ background: '#fde8e8', color: '#b91c1c' }}>OBRIGATÓRIO</span>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 p-3.5 pt-2.5">
+                    {g.addons?.filter((a: any) => a.active).map((a: any) => {
+                      const on = (sel[g.id] || []).some((x) => x.name === a.name);
+                      return (
+                        <button key={a.id} onClick={() => toggle(g, a)} className="flex justify-between items-center gap-2 border-2 rounded-xl px-3 py-2.5 text-[11px] transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer" style={on ? { borderColor: '#6b3a1f', background: 'linear-gradient(135deg, #6b3a1f, #8b5e3a)', color: '#fff', boxShadow: '0 4px 14px rgba(107,58,31,0.25)' } : { borderColor: '#ddcbb7', background: '#ffffff', color: '#4a3222', boxShadow: '0 1px 2px rgba(107,58,31,0.06)' }}>
+                          <span className="font-semibold leading-tight">{titleCase(a.name)}</span><span className="font-bold text-[10px] whitespace-nowrap" style={{ color: on ? 'rgba(255,255,255,0.85)' : '#8b5e3a' }}>{a.price ? '+' + BRL(a.price) : 'grátis'}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            <input className="w-full rounded-xl px-4 py-3 text-xs mt-4 outline-none border text-gray-900 transition-colors" style={{ background: '#f8f1e9', borderColor: '#e6d6c4' }} placeholder="Observações" value={note} onChange={(e) => setNote(e.target.value)} />
+
+            </div>
+
+            <div className="shrink-0 border-t px-5 py-3 flex items-center gap-3" style={{ borderColor: '#f0e6da', background: '#ffffff' }}>
+              <div className="flex items-center gap-1 rounded-xl overflow-hidden" style={{ background: '#f2e9df' }}>
+                <button className="w-10 h-10 flex items-center justify-center text-lg font-bold hover:opacity-70 transition-all duration-200" style={{ color: '#8b5e3a' }} onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+                <span className="font-bold text-base w-8 text-center tabular-nums" style={{ color: '#3a2515' }}>{qty}</span>
+                <button className="w-10 h-10 flex items-center justify-center text-lg font-bold hover:opacity-70 transition-all duration-200" style={{ color: '#8b5e3a' }} onClick={() => setQty(qty + 1)}>+</button>
+              </div>
+              <button disabled={!valid || !product.available || !isOpen} onClick={() => {
+                if (!valid) { showToast('Confira as escolhas obrigatórias', 'warning'); return; }
+                cart.add({ key: Math.random().toString(36), productId: product.id, name: product.name, unitPrice: price, qty, note, addons: Object.values(sel).flat() });
+                onAdded();
+              }} className="flex-1 rounded-xl py-3 text-xs font-bold text-white disabled:opacity-30 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Adicionar • {BRL(total)}</button>
             </div>
           </div>
-          {groups.map((g: any) => (
-            <div key={g.id} className="mt-4 rounded-xl p-3.5 bg-gray-50 border border-gray-100">
-              <p className="font-semibold text-xs text-gray-900">{titleCase(g.name)} {g.required && <span className="text-red-500">*obrigatório</span>} <span className="text-gray-400">({(sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0)}/{g.maxSel})</span></p>
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {g.addons?.filter((a: any) => a.active).map((a: any) => {
-                  const on = (sel[g.id] || []).some((x) => x.name === a.name);
+        </div>
+
+        {drinks.length > 0 && (
+          <div className="shrink-0 border-t px-4 pt-2.5 pb-3 sm:px-5" style={{ borderColor: '#eedfce', background: '#fdfaf7' }}>
+            <p className="text-[10px] font-bold uppercase tracking-widest mb-2" style={{ color: '#8b5e3a' }}>Que tal adicionar?</p>
+            <div className="relative">
+              <button onClick={() => drinksRef.current?.scrollBy({ left: -200, behavior: 'smooth' })} className="absolute left-0 top-0 bottom-0 z-10 w-8 sm:w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&lsaquo;</button>
+              <div ref={drinksRef} className="flex gap-2.5 overflow-x-auto scrollbar-hide px-9 sm:px-11 py-1">
+                {drinks.map((d: any) => {
+                  const dp = d.promoPrice ?? d.price;
                   return (
-                    <button key={a.id} onClick={() => toggle(g, a)} className="flex justify-between items-center border-2 rounded-xl px-3 py-2.5 text-[11px] transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer" style={on ? { borderColor: '#6b3a1f', background: 'linear-gradient(135deg, #6b3a1f, #8b5e3a)', color: '#fff', boxShadow: '0 4px 14px rgba(107,58,31,0.25)' } : { borderColor: '#e8e0d8', background: '#fdfcfa', color: '#5a4030' }}>
-                      <span className="font-medium">{titleCase(a.name)}</span><span className="font-bold text-[10px]" style={{ color: on ? 'rgba(255,255,255,0.8)' : '#b8906a' }}>{a.price ? '+' + BRL(a.price) : 'grátis'}</span>
+                    <button key={d.id} onClick={() => { cart.add({ key: Math.random().toString(36), productId: d.id, name: d.name, unitPrice: dp, qty: 1, note: '', addons: [] }); }} className="flex-shrink-0 w-[104px] sm:w-[130px] rounded-xl p-2 text-center transition-all duration-200 hover:shadow-md active:scale-95 border" style={{ background: '#ffffff', borderColor: '#e2d2c0' }}>
+                      <div className="w-full h-14 sm:h-20 rounded-lg overflow-hidden mb-1.5" style={{ background: '#f0ebe5' }}>{d.photoUrl ? <img src={d.photoUrl} alt="" className="w-full h-full object-cover" /> : <span className="text-3xl">🥤</span>}</div>
+                      <p className="text-[9px] font-bold truncate" style={{ color: '#4a3222' }}>{titleCase(d.name)}</p>
+                      <p className="text-[10px] font-bold" style={{ color: '#8b5e3a' }}>{BRL(dp)}</p>
                     </button>
                   );
                 })}
               </div>
+              <button onClick={() => drinksRef.current?.scrollBy({ left: 200, behavior: 'smooth' })} className="absolute right-0 top-0 bottom-0 z-10 w-8 sm:w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&rsaquo;</button>
             </div>
-          ))}
-
-          <input className="w-full rounded-xl px-4 py-3 text-xs mt-4 outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Observações" value={note} onChange={(e) => setNote(e.target.value)} />
-
-          <div className="flex items-center gap-3 mt-5">
-            <div className="flex items-center gap-1 rounded-xl overflow-hidden bg-gray-100">
-              <button className="w-10 h-10 flex items-center justify-center text-lg font-bold text-gray-400 hover:text-gray-900 transition-all duration-200" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
-              <span className="font-bold text-base w-8 text-center text-gray-900">{qty}</span>
-              <button className="w-10 h-10 flex items-center justify-center text-lg font-bold text-gray-400 hover:text-gray-900 transition-all duration-200" onClick={() => setQty(qty + 1)}>+</button>
-            </div>
-            <button disabled={!valid || !product.available || !isOpen} onClick={() => {
-              if (!valid) { showToast('Confira as escolhas obrigatórias', 'warning'); return; }
-              cart.add({ key: Math.random().toString(36), productId: product.id, name: product.name, unitPrice: price, qty, note, addons: Object.values(sel).flat() });
-              onAdded();
-            }} className="flex-1 rounded-xl py-3 text-xs font-bold text-white disabled:opacity-30 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Adicionar • {BRL(total)}</button>
           </div>
-          {drinks.length > 0 && (
-            <div className="pt-4 mt-4 border-t border-gray-100">
-              <p className="text-[10px] font-semibold tracking-widest mb-2.5" style={{ color: '#b8906a' }}>Que tal adicionar?</p>
-              <div className="relative">
-                <button onClick={() => drinksRef.current?.scrollBy({ left: -200, behavior: 'smooth' })} className="absolute left-0 top-0 bottom-0 z-10 w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&lsaquo;</button>
-                <div ref={drinksRef} className="flex gap-2.5 overflow-x-auto scrollbar-hide px-11 py-1">
-                  {drinks.map((d: any) => {
-                    const dp = d.promoPrice ?? d.price;
-                    return (
-                      <button key={d.id} onClick={() => { cart.add({ key: Math.random().toString(36), productId: d.id, name: d.name, unitPrice: dp, qty: 1, note: '', addons: [] }); }} className="flex-shrink-0 w-[130px] rounded-xl p-2.5 text-center transition-all duration-200 hover:shadow-md active:scale-95 border" style={{ background: '#fdfcfa', borderColor: '#e8e0d8' }}>
-                        <div className="w-full h-20 rounded-lg overflow-hidden mb-1.5" style={{ background: '#f0ebe5' }}>{d.photoUrl ? <img src={d.photoUrl} alt="" className="w-full h-full object-cover" /> : <span className="text-3xl">🥤</span>}</div>
-                        <p className="text-[9px] font-bold truncate" style={{ color: '#5a4030' }}>{titleCase(d.name)}</p>
-                        <p className="text-[10px] font-bold" style={{ color: '#b8906a' }}>{BRL(dp)}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-                <button onClick={() => drinksRef.current?.scrollBy({ left: 200, behavior: 'smooth' })} className="absolute right-0 top-0 bottom-0 z-10 w-10 rounded-xl flex items-center justify-center text-xl font-bold transition-all duration-200 hover:scale-110 active:scale-95 backdrop-blur shadow-md" style={{ background: 'rgba(107,58,31,0.1)', color: '#6b3a1f' }}>&rsaquo;</button>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
