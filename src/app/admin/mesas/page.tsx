@@ -922,7 +922,8 @@ export default function Mesas() {
   };
 
   const removeItem = async (orderId: string, itemIdx: number) => {
-    await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'removeItem', orderId, itemIndex: itemIdx }) });
+    const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'removeItem', orderId, itemIndex: itemIdx }) }).then((x) => x.json()).catch(() => null);
+    if (r?.cancelled) showToast(`Último item removido — pedido #${r.number} cancelado (não apagado)`, 'warning');
     load();
   };
 

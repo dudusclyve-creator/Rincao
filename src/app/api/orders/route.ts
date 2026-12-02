@@ -265,14 +265,22 @@ export async function POST(req: Request) {
     const newSubtotal = remaining.reduce((s: number, it: any) => s + lineTotal(it), 0);
     const newTotal = Math.max(0, newSubtotal + (order.type === 'entrega' ? order.deliveryFee : 0) - order.discount + (order.cardFee || 0));
     if (remaining.length === 0) {
-      // apagou o ultimo item: estorna a venda do caixa antes de remover o pedido
+      // sem itens o pedido NAO e mais apagado: apagar abria buraco na numeracao
+      // e o pedido sumia do historico sem deixar rastro (aconteceu com o #746).
+      // Agora ele fica cancelado, com o numero preservado.
       const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
       if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId: order.id, kind: 'venda', registerId: openReg.id } });
-      await prisma.order.delete({ where: { id: order.id } });
-    } else {
-      await prisma.order.update({ where: { id: order.id }, data: { subtotal: newSubtotal, total: newTotal } });
-      await syncOrderMoney(order.id, order.number, newTotal);
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'cancelado', subtotal: 0, total: 0, paidAt: null, endedAt: new Date() } });
+      await prisma.auditLog.create({ data: { action: 'pedido_cancelado_ultimo_item', detail: `#${order.number} — ${order.customerName || 'sem nome'} — ${order.items.length} item(ns) removido(s)` } }).catch(() => null);
+      await prisma.notification.create({ data: { kind: 'cancelado', text: `Pedido #${order.number} cancelado (último item removido)` } }).catch(() => null);
+      if (order.tableId) {
+        const restam = await prisma.order.count({ where: { tableId: order.tableId, id: { not: order.id }, status: { notIn: ['concluido', 'cancelado'] } } });
+        if (restam === 0) await prisma.tableMap.update({ where: { id: order.tableId }, data: { status: 'livre' } }).catch(() => {});
+      }
+      return NextResponse.json({ ok: true, cancelled: true, number: order.number });
     }
+    await prisma.order.update({ where: { id: order.id }, data: { subtotal: newSubtotal, total: newTotal } });
+    await syncOrderMoney(order.id, order.number, newTotal);
     return NextResponse.json({ ok: true });
   }
 
