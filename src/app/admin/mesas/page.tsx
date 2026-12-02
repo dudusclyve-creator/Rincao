@@ -849,17 +849,19 @@ export default function Mesas() {
   // turno/dia anterior não aparece mais na mesa (e não recebe item novo por
   // engano) — continua em Pedidos para o operador resolver.
   const doTurno = (o: any) => !turno || String(o.turnoId || '1') === turno;
-  const pedidosAbertos = (tableId?: string | null) => (orders as any[]).filter((o: any) =>
-    (!tableId || o.tableId === tableId) && !['concluido', 'cancelado'].includes(o.status) && doTurno(o));
+  // sem mesa definida nao retorna nada: antes, tableId vazio devolvia TODOS os
+  // pedidos abertos (inclusive entrega) e eles apareciam na comanda da mesa.
+  const pedidosAbertos = (tableId?: string | null) => !tableId ? [] : (orders as any[]).filter((o: any) =>
+    o.tableId === tableId && !['concluido', 'cancelado'].includes(o.status) && doTurno(o));
   const pedidosAntigos = (tableId: string) => (orders as any[]).filter((o: any) =>
     o.tableId === tableId && !['concluido', 'cancelado'].includes(o.status) && !doTurno(o));
 
   const activeOrders = pedidosAbertos(activeTableId);
 
-  const saveClient = async () => {
-    if (!activeTableId) return;
-    const name = clientNames[activeTableId] || '';
-    for (const o of activeOrders) {
+  const saveClient = async (tableId: string) => {
+    if (!tableId) return;
+    const name = clientNames[tableId] || '';
+    for (const o of pedidosAbertos(tableId)) {
       await fetch('/api/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, customerName: name }) });
     }
     setSaved(true);
@@ -1295,7 +1297,7 @@ export default function Mesas() {
                   </button>
                 </div>
                 <TableDetail
-                  table={selTable} orders={activeOrders} antigos={pedidosAntigos(selTable.id).length}
+                  table={selTable} orders={pedidosAbertos(selTable.id)} antigos={pedidosAntigos(selTable.id).length}
                   onOpenTable={() => openTable(selTable.id)}
                   onOpenAddItem={() => openAddItem(selTable.id)}
                   onOpenTransfer={() => { setModalTableId(selTable.id); setModalTransfer(selTable.id); }}
@@ -1304,7 +1306,7 @@ export default function Mesas() {
                   clientName={clientNames[selTable.id] || ''}
                   setClientName={(name: string) => setClientNames((prev) => ({ ...prev, [selTable.id]: name }))}
                   saved={saved} setSaved={setSaved}
-                  saveClient={saveClient}
+                  saveClient={() => saveClient(selTable.id)}
                   removeItem={removeItem}
                 />
               </div>
@@ -1411,7 +1413,7 @@ export default function Mesas() {
                     clientName={clientNames[t.id] || ''}
                     setClientName={(name: string) => setClientNames((prev) => ({ ...prev, [t.id]: name }))}
                     saved={saved} setSaved={setSaved}
-                    saveClient={saveClient}
+                    saveClient={() => saveClient(t.id)}
                     removeItem={removeItem}
                   />
                 </div>
