@@ -316,6 +316,8 @@ export default function Caixa() {
   const [driverDeliveries, setDriverDeliveries] = useState<any[]>([]);
   const [driverDetail, setDriverDetail] = useState<{ id: string; name: string; total: number; paid: number; remaining: number; phone?: string } | null>(null);
   const [showDriverModal, setShowDriverModal] = useState(false);
+  // pedidos ainda não pagos e não concluídos: aparecem como "A Receber"
+  const [showReceivable, setShowReceivable] = useState(false);
   const [payingDriver, setPayingDriver] = useState<{ id: string; name: string; total: number } | null>(null);
   const [turnoOrderNumbers, setTurnoOrderNumbers] = useState<number[]>([]);
   const [dayDelivery, setDayDelivery] = useState<{ count: number; drivers: { label: string; count: number; fee: number }[] }>({ count: 0, drivers: [] });
@@ -519,6 +521,14 @@ export default function Caixa() {
   const payCheckedTotal = payCheckedSales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
   const paySalesTotal = paySales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
   const payAllChecked = paySales.length > 0 && payCheckedSales.length === paySales.length;
+
+  // "A Receber" = pedidos do turno ainda não pagos e não concluídos/cancelados.
+  // Não somam na gaveta nem nas vendas; ficam listados para conferência.
+  const turnoAtual = String(data?.turno || '1');
+  const receivables = orders
+    .filter((o: any) => (o.turnoId || '1') === turnoAtual && !o.paidAt && !['concluido', 'cancelado'].includes(o.status))
+    .sort((a: any, b: any) => Number(a.number || 0) - Number(b.number || 0));
+  const receivableTotal = receivables.reduce((s: number, o: any) => s + Math.max(0, Number(o.total || 0)), 0);
   const detailDriver = driverDetail ? (driverBreakdown.find((d) => d.id === driverDetail.id) || driverDetail) : null;
   const detailDeliveries = detailDriver
     ? driverDeliveries.filter((o) => o.driverId === detailDriver.id).sort((a, b) => a.number - b.number)
@@ -835,6 +845,22 @@ export default function Caixa() {
                   );
                 })}
               </div>
+              <button onClick={() => setShowReceivable(true)}
+                title="Pedidos ainda não pagos e não concluídos — não entram na gaveta"
+                className="w-full mt-2 rounded-xl px-3 py-2.5 flex items-center gap-3 text-left pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.99]"
+                style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.22)' }}>
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(245,158,11,0.12)' }}>
+                  <Clock size={14} style={{ color: '#f59e0b' }} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: '#f59e0b' }}>A Receber</p>
+                  <p className="text-[10px] font-bold" style={{ color: '#6b7280' }}>
+                    {receivables.length === 0 ? 'nenhum pedido em aberto' : `${receivables.length} pedido${receivables.length > 1 ? 's' : ''} ainda não pago${receivables.length > 1 ? 's' : ''}`}
+                  </p>
+                </div>
+                <p className="text-sm font-black shrink-0" style={{ color: '#f59e0b' }}>{BRL(receivableTotal)}</p>
+                <ArrowUpRight size={14} className="shrink-0" style={{ color: '#f59e0b' }} />
+              </button>
             </div>
 
             <div className="rounded-2xl p-5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1179,6 +1205,63 @@ export default function Caixa() {
                 </button>
               )}
               <button onClick={() => setPayMethod(null)} className="flex-1 rounded-xl py-2.5 text-[11px] font-bold transition-all hover:scale-[1.01]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A Receber: pedidos ainda não pagos e não concluídos */}
+      {showReceivable && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)' }} onClick={() => setShowReceivable(false)}>
+          <div className="rounded-2xl w-full max-w-lg flex flex-col max-h-[85vh]" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.55)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3 p-5 pb-4">
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)' }}>
+                <Clock size={20} style={{ color: '#f59e0b' }} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-black text-base" style={{ color: '#f0e8e0' }}>A Receber</h3>
+                <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>
+                  {receivables.length === 0 ? 'Nenhum pedido em aberto' : `${receivables.length} pedido${receivables.length > 1 ? 's' : ''} ainda não pago${receivables.length > 1 ? 's' : ''}`} • {BRL(receivableTotal)}
+                </p>
+              </div>
+              <button onClick={() => setShowReceivable(false)} className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-3 pb-3 space-y-2">
+              {receivables.length === 0 && (
+                <p className="text-center text-[11px] py-6 text-gray-500">Todo pedido do turno já está pago ou concluído.</p>
+              )}
+              {receivables.map((o: any) => {
+                const st = ({ novo: { label: 'Novo', color: '#3b82f6' }, confirmado: { label: 'Confirmado', color: '#22c55e' }, preparo: { label: 'Em preparo', color: '#f59e0b' }, pronto: { label: 'Pronto', color: '#8b5cf6' }, entrega: { label: 'Em entrega', color: '#06b6d4' }, aguardando_pagamento: { label: 'Aguardando PIX', color: '#f59e0b' } } as Record<string, { label: string; color: string }>)[o.status] || { label: o.status, color: '#6b7280' };
+                return (
+                  <div key={o.id} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl"
+                    style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div className="w-14 shrink-0 text-center">
+                      <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
+                      <a href={`/admin/pedidos?pedido=${o.number}`} title="Abrir este pedido no painel"
+                        className="text-sm font-black leading-tight inline-flex items-center gap-0.5 hover:underline"
+                        style={{ color: '#f59e0b' }}>
+                        #{o.number}<ArrowUpRight size={10} />
+                      </a>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12px] font-bold text-white truncate">{o.customer?.name || 'Sem nome'}</p>
+                      <p className="text-[10px] flex items-center gap-1.5 flex-wrap leading-tight mt-0.5" style={{ color: '#6b7280' }}>
+                        <Clock size={9} /> {new Date(o.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                        <span>• {o.type === 'entrega' ? 'entrega' : o.type === 'mesa' ? 'mesa' : 'balcão'}</span>
+                        {st && <span className="font-bold" style={{ color: st.color }}>• {st.label}</span>}
+                      </p>
+                    </div>
+                    <p className="text-xs font-black shrink-0" style={{ color: '#f59e0b' }}>{BRL(o.total)}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-3 pt-0">
+              <button onClick={() => setShowReceivable(false)} className="w-full rounded-xl py-2.5 text-[11px] font-bold transition-all hover:scale-[1.01]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Fechar</button>
             </div>
           </div>
         </div>

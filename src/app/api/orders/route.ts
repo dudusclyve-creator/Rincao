@@ -128,12 +128,12 @@ async function syncOrderMoney(orderId: string, number: number, total: number, ag
     }
     return paymentStr;
   }
-  // nunca lancado: cria agora so se o pedido esta sendo concluido. Pedido em
-  // andamento (novo/confirmado/preparo/entrega) NAO soma no caixa — o caixa
-  // precisa bater com o dinheiro que realmente saiu da gaveta.
+  // nunca lancado: cria agora se o pedido já conta no caixa. Conta quando está
+  // concluído ou quando foi marcado como pago (paidAt). Pedido em andamento
+  // ainda não pago fica como "A Receber" e não soma na gaveta.
   const anywhere = await prisma.cashMovement.count({ where: { orderId, kind: 'venda' } });
   const mesmoDia = new Date(ord.createdAt).toDateString() === new Date().toDateString();
-  const deveContar = anywhere === 0 && ord.status === 'concluido' && (agora || mesmoDia);
+  const deveContar = anywhere === 0 && (agora || mesmoDia) && (ord.status === 'concluido' || !!ord.paidAt);
   if (deveContar) {
     for (const p of parts) {
       await prisma.cashMovement.create({ data: { registerId: openReg.id, kind: 'venda', method: p.method, amount: p.amount, reason: `Pedido #${number}`, orderId } });
