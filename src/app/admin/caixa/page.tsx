@@ -5,7 +5,7 @@ import {
   DollarSign, Lock, Unlock, ArrowDownCircle, ArrowUpCircle, History,
   Smartphone, Banknote, CreditCard, AlertTriangle, CheckCircle2, X,
   TrendingUp, TrendingDown, Wallet, Receipt, ChevronDown, ChevronUp,
-  Minus, Plus, Calculator, XCircle, Clock
+  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight
 } from 'lucide-react';
 
 const PAYMENT_METHODS = [
@@ -321,6 +321,8 @@ export default function Caixa() {
   const [dayDelivery, setDayDelivery] = useState<{ count: number; drivers: { label: string; count: number; fee: number }[] }>({ count: 0, drivers: [] });
   const [openTables, setOpenTables] = useState<{ count: number; total: number }>({ count: 0, total: 0 });
   const [payMethod, setPayMethod] = useState<string | null>(null);
+  // pedidos já conferidos na hora de fechar o caixa (por caixa, guardado no servidor)
+  const [checks, setChecks] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     const [d, orders, drivers, tables] = await Promise.all([
@@ -330,6 +332,7 @@ export default function Caixa() {
       fetch('/api/tables').then((r) => r.json()),
     ]);
     setData(d);
+    setChecks(d?.checks && typeof d.checks === 'object' ? d.checks : {});
     setOrders(Array.isArray(orders) ? orders : []);
     const activeTableOrders = orders.filter((o: any) => o.tableId && !['concluido', 'cancelado'].includes(o.status));
     const tableIds = new Set(activeTableOrders.map((o: any) => o.tableId));
@@ -486,6 +489,36 @@ export default function Caixa() {
   const paySales = payMethod ? (methodSales[payMethod] || []) : [];
   const payFee = payMethod ? (methodFees[payMethod] || 0) : 0;
   const PayIcon = payInfo?.icon || Wallet;
+
+  // chave do "conferido": um pedido pode ter mais de uma forma (dividido),
+  // por isso pedido + forma. Usa o horario quando a venda veio sem pedido.
+  const checkKeyOf = (s: any) => `${s.orderId || s.time}|${s.method}`;
+  const toggleCheck = async (key: string, checked: boolean) => {
+    setChecks((prev) => {
+      const next = { ...prev };
+      if (checked) next[key] = Date.now(); else delete next[key];
+      return next;
+    });
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', key, checked }) }).then((x) => x.json()).catch(() => null);
+    if (r?.error) { showToast(r.error, 'error'); load(); return; }
+    if (r?.checks) setChecks(r.checks);
+  };
+  const toggleAllCheck = async (checked: boolean) => {
+    const keys = paySales.map(checkKeyOf);
+    if (!keys.length) return;
+    setChecks((prev) => {
+      const next = { ...prev };
+      for (const k of keys) { if (checked) next[k] = Date.now(); else delete next[k]; }
+      return next;
+    });
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', keys, checked }) }).then((x) => x.json()).catch(() => null);
+    if (r?.error) { showToast(r.error, 'error'); load(); return; }
+    if (r?.checks) setChecks(r.checks);
+  };
+  const payCheckedSales = paySales.filter((s: any) => checks[checkKeyOf(s)]);
+  const payCheckedTotal = payCheckedSales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
+  const paySalesTotal = paySales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
+  const payAllChecked = paySales.length > 0 && payCheckedSales.length === paySales.length;
   const detailDriver = driverDetail ? (driverBreakdown.find((d) => d.id === driverDetail.id) || driverDetail) : null;
   const detailDeliveries = detailDriver
     ? driverDeliveries.filter((o) => o.driverId === detailDriver.id).sort((a, b) => a.number - b.number)
@@ -1071,6 +1104,12 @@ export default function Caixa() {
                   {paySales.length === 0 ? 'Nenhum pedido' : `${paySales.length} pedido${paySales.length > 1 ? 's' : ''}`} • {BRL(byMethod[payMethod] || 0)} sem taxa
                   {payFee > 0.005 && <span style={{ color: '#d1d5db' }}> • {BRL((byMethod[payMethod] || 0) + payFee)} com taxa</span>}
                 </p>
+                {paySales.length > 0 && (
+                  <p className="text-[10px] font-bold mt-1 flex items-center gap-1" style={{ color: payAllChecked ? '#4ade80' : '#9b8b7a' }}>
+                    <Check size={10} />
+                    {payCheckedSales.length} de {paySales.length} conferido{payCheckedSales.length === 1 ? '' : 's'} • {BRL(payCheckedTotal)} de {BRL(paySalesTotal)}
+                  </p>
+                )}
               </div>
               <button onClick={() => setPayMethod(null)} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
                 <X size={14} />
@@ -1089,14 +1128,30 @@ export default function Caixa() {
               )}
               {paySales.map((s, i) => {
                 const st = statusMeta(s.status);
+                const key = checkKeyOf(s);
+                const done = !!checks[key];
                 return (
-                  <div key={`${s.orderId || s.time}-${i}`} className="flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div key={`${s.orderId || s.time}-${i}`} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all"
+                    style={{ background: done ? 'rgba(34,197,94,0.07)' : 'rgba(255,255,255,0.03)', border: `1px solid ${done ? 'rgba(34,197,94,0.25)' : 'rgba(255,255,255,0.06)'}` }}>
+                    <button onClick={() => toggleCheck(key, !done)} title={done ? 'Desmarcar conferido' : 'Marcar como conferido'}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all hover:scale-110 active:scale-95"
+                      style={{ background: done ? 'rgba(34,197,94,0.2)' : 'rgba(255,255,255,0.05)', border: `1px solid ${done ? 'rgba(34,197,94,0.55)' : 'rgba(255,255,255,0.14)'}`, color: done ? '#4ade80' : '#5b6472' }}>
+                      <Check size={14} strokeWidth={done ? 3 : 2} />
+                    </button>
                     <div className="w-14 shrink-0 text-center">
                       <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
-                      <p className="text-sm font-black leading-tight" style={{ color: payInfo.color }}>#{s.orderNumber ?? '—'}</p>
+                      {s.orderNumber ? (
+                        <a href={`/admin/pedidos?pedido=${s.orderNumber}`} title="Abrir este pedido no painel"
+                          className="text-sm font-black leading-tight inline-flex items-center gap-0.5 hover:underline"
+                          style={{ color: payInfo.color }}>
+                          #{s.orderNumber}<ArrowUpRight size={10} />
+                        </a>
+                      ) : (
+                        <p className="text-sm font-black leading-tight" style={{ color: payInfo.color }}>—</p>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[12px] font-bold text-white truncate">{s.customer || 'Sem nome'}</p>
+                      <p className="text-[12px] font-bold text-white truncate" style={done ? { color: '#86efac' } : undefined}>{s.customer || 'Sem nome'}</p>
                       <p className="text-[10px] flex items-center gap-1.5 flex-wrap leading-tight mt-0.5" style={{ color: '#6b7280' }}>
                         <Clock size={9} /> {new Date(s.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                         {s.split && <span>• dividido</span>}
@@ -1116,8 +1171,14 @@ export default function Caixa() {
               })}
             </div>
 
-            <div className="p-3 pt-0">
-              <button onClick={() => setPayMethod(null)} className="w-full rounded-xl py-2.5 text-[11px] font-bold transition-all hover:scale-[1.01]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Fechar</button>
+            <div className="p-3 pt-0 flex gap-2">
+              {paySales.length > 0 && (
+                <button onClick={() => toggleAllCheck(!payAllChecked)} className="rounded-xl px-3 py-2.5 text-[11px] font-bold whitespace-nowrap transition-all hover:scale-[1.01]"
+                  style={payAllChecked ? { background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' } : { background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
+                  {payAllChecked ? 'Desmarcar' : 'Conferir todos'}
+                </button>
+              )}
+              <button onClick={() => setPayMethod(null)} className="flex-1 rounded-xl py-2.5 text-[11px] font-bold transition-all hover:scale-[1.01]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Fechar</button>
             </div>
           </div>
         </div>

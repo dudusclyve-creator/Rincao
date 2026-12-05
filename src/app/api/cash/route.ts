@@ -3,11 +3,25 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
 
+// "conferido" do fechamento: o operador vai batendo comanda por comanda e marca
+// cada pedido. Fica guardado por caixa no Setting (não precisa de tabela nova) e
+// sobrevive a recarregar a tela / trocar de aba.
+const checksKey = (registerId: string) => `caixa_checks_${registerId}`;
+async function readChecks(registerId?: string | null): Promise<Record<string, number>> {
+  if (!registerId) return {};
+  const row = await prisma.setting.findUnique({ where: { key: checksKey(registerId) } }).catch(() => null);
+  if (!row?.value) return {};
+  try {
+    const o = JSON.parse(row.value);
+    return o && typeof o === 'object' ? o : {};
+  } catch { return {}; }
+}
+
 export async function GET() {
   const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, include: { movements: true }, orderBy: { openedAt: 'desc' } });
   const last = await prisma.cashRegister.findMany({ include: { movements: true }, orderBy: { openedAt: 'desc' }, take: 10 });
   const turno = await prisma.setting.upsert({ where: { key: 'turno_number' }, update: {}, create: { key: 'turno_number', value: '1' } });
-  return NextResponse.json({ open, history: last, turno: Number(turno.value) });
+  return NextResponse.json({ open, history: last, turno: Number(turno.value), checks: await readChecks(open?.id) });
 }
 
 // fecha todas as mesas em aberto (pedidos -> concluido, vendas -> caixa, mesa -> livre)
@@ -53,6 +67,21 @@ export async function POST(req: Request) {
     if (!open) return NextResponse.json({ error: 'Nenhum caixa aberto' }, { status: 400 });
     const m = await prisma.cashMovement.create({ data: { registerId: open.id, kind: b.kind, method: b.method || 'dinheiro', amount: Number(b.amount), reason: b.reason || '', orderId: b.orderId || '' } });
     return NextResponse.json(m);
+  }
+  if (b.action === 'check') {
+    const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
+    if (!open) return NextResponse.json({ error: 'Nenhum caixa aberto' }, { status: 400 });
+    const keys: string[] = Array.isArray(b.keys) ? b.keys.map((k: any) => String(k)).filter(Boolean) : b.key ? [String(b.key)] : [];
+    if (!keys.length) return NextResponse.json({ error: 'informe o pedido' }, { status: 400 });
+    const checks = await readChecks(open.id);
+    const agora = Date.now();
+    for (const k of keys) {
+      if (b.checked) checks[k] = agora;
+      else delete checks[k];
+    }
+    const value = JSON.stringify(checks);
+    await prisma.setting.upsert({ where: { key: checksKey(open.id) }, update: { value }, create: { key: checksKey(open.id), value } });
+    return NextResponse.json({ checks });
   }
   if (b.action === 'close') {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });

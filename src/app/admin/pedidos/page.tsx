@@ -136,14 +136,15 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
 
   return (
     <div
+      id={`order-card-${o.id}`}
       draggable={draggable}
       onDragStart={draggable ? (e) => { e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; onDragStart?.(o.id); } : undefined}
       onDragEnd={draggable ? () => onDragEnd?.() : undefined}
       className="rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 hover:scale-[1.01]"
       style={{
         background: col ? col.gradient : 'rgba(255,255,255,0.06)',
-        border: overdue ? '2px solid #ef4444' : `1px solid ${col ? col.border : 'rgba(255,255,255,0.12)'}`,
-        boxShadow: overdue ? '0 0 20px rgba(239,68,68,0.2)' : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+        border: isSelected ? '2px solid #f59e0b' : overdue ? '2px solid #ef4444' : `1px solid ${col ? col.border : 'rgba(255,255,255,0.12)'}`,
+        boxShadow: isSelected ? '0 0 0 1px rgba(245,158,11,0.5), 0 0 26px rgba(245,158,11,0.25)' : overdue ? '0 0 20px rgba(239,68,68,0.2)' : 'inset 0 1px 0 rgba(255,255,255,0.05)',
       }}
       onClick={() => onSelect(o.id)}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onMenu?.(o, e.clientX, e.clientY); }}
@@ -396,6 +397,8 @@ export default function Pedidos() {
   const [nfeDialog, setNfeDialog] = useState<{ order: any; mode: 'emit' | 'cancel' } | null>(null);
   const [nfeMotivo, setNfeMotivo] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  // pedido vindo do caixa (?pedido=123): abre, rola até ele e destaca
+  const [targetNumber, setTargetNumber] = useState<number | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
   const [editOrder, setEditOrder] = useState<any | null>(null);
@@ -450,6 +453,28 @@ export default function Pedidos() {
     setOrders(turnoOrders);
   };
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
+
+  // Lê o número do pedido da URL (link vindo da conferência do caixa).
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const n = Number(sp.get('pedido') || sp.get('order') || 0);
+      if (Number.isFinite(n) && n > 0) setTargetNumber(n);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!targetNumber || !orders.length) return;
+    const alvo = orders.find((o) => Number(o.number) === targetNumber);
+    if (!alvo) return;
+    setSelectedOrder(alvo.id);
+    if (alvo.status === 'concluido' || alvo.status === 'cancelado') setShowHistory(true);
+    setTargetNumber(null);
+    const t = setTimeout(() => {
+      const el = document.getElementById(`order-card-${alvo.id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 200);
+    return () => clearTimeout(t);
+  }, [targetNumber, orders]);
   useEffect(() => {
     fetch('/api/settings').then((r) => r.json()).then((s) => {
       if (!s || s.error) return;
