@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Tag, Plus, Trash2, Power, Percent, DollarSign, Truck, Package, X, Check } from 'lucide-react';
+import { PageLoading } from '@/components/PageLoading';
 
 const KIND_CONFIG: Record<string, { label: string; icon: any; color: string; bg: string }> = {
   percent: { label: 'Percentual', icon: Percent, color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
@@ -11,6 +12,7 @@ const KIND_CONFIG: Record<string, { label: string; icon: any; color: string; bg:
 export default function Promocoes() {
   const [promos, setPromos] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: '', kind: 'percent', value: 0, productId: '', startAt: '', endAt: '' });
   // Confirmacao na propria tela: o confirm() do sistema travava o teclado no app.
@@ -24,7 +26,7 @@ export default function Promocoes() {
       ]);
       setPromos(Array.isArray(p) ? p : []);
       setProducts(Array.isArray(pr) ? pr : []);
-    } catch { setPromos([]); setProducts([]); }
+    } catch { setPromos([]); setProducts([]); } finally { setLoaded(true); }
   };
   useEffect(() => { load(); }, []);
 
@@ -48,6 +50,8 @@ export default function Promocoes() {
   };
 
   const now = new Date();
+
+  if (!loaded) return <PageLoading title="Promoções" hint="Carregando promoções e produtos" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

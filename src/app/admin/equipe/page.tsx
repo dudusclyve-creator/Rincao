@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Users, Plus, UserCheck, UserX, X, Check, Pencil, Mail, KeyRound, Trash2 } from 'lucide-react';
 import { showToast } from '@/lib/utils';
+import { PageLoading } from '@/components/PageLoading';
 
 const ROLES: Record<string, { label: string; color: string; bg: string; desc: string }> = {
   admin: { label: 'Admin', color: '#ef4444', bg: 'rgba(239,68,68,0.08)', desc: 'Acesso total' },
@@ -15,6 +16,7 @@ const VAZIO = { name: '', email: '', password: '', role: 'caixa' };
 
 export default function Equipe() {
   const [list, setList] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [f, setF] = useState({ ...VAZIO });
@@ -23,7 +25,11 @@ export default function Equipe() {
   // exclusao com confirmacao na propria tela (nada de confirm() do sistema)
   const [confirmDelete, setConfirmDelete] = useState<any | null>(null);
 
-  const load = async () => setList(await fetch('/api/users').then((r) => r.json()));
+  const load = async () => {
+    const l = await fetch('/api/users').then((r) => r.json()).catch(() => []);
+    setList(Array.isArray(l) ? l : []);
+    setLoaded(true);
+  };
   useEffect(() => { load(); }, []);
 
   const abrirNovo = () => {
@@ -82,6 +88,8 @@ export default function Equipe() {
   };
 
   const activeCount = list.filter(u => u.active).length;
+
+  if (!loaded) return <PageLoading title="Equipe" hint="Carregando a equipe e as permissões" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

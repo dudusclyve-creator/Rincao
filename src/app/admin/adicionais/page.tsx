@@ -1,14 +1,21 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { BRL } from '@/lib/utils';
+import { PageLoading } from '@/components/PageLoading';
 // Sem confirm() do sistema: a confirmação aparece na própria linha.
 export default function Adicionais() {
   const [groups, setGroups] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [g, setG] = useState({ name: '', minSel: 0, maxSel: 2, required: false });
   const [a, setA] = useState({ groupId: '', name: '', price: 0 });
   const [delId, setDelId] = useState<string | null>(null);
-  const load = async () => setGroups(await fetch('/api/addon-groups').then((r) => r.json()));
+  const load = async () => {
+    const l = await fetch('/api/addon-groups').then((r) => r.json()).catch(() => []);
+    setGroups(Array.isArray(l) ? l : []);
+    setLoaded(true);
+  };
   useEffect(() => { load(); }, []);
+  if (!loaded) return <PageLoading title="Adicionais" hint="Carregando grupos e adicionais" />;
   return (
     <div><h1 className="text-2xl font-black">Grupos & Adicionais</h1>
       <div className="card p-3 mt-3 grid md:grid-cols-4 gap-2">

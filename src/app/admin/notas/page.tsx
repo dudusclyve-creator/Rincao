@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X } from 'lucide-react';
 import { BRL, showToast } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
+import { PageLoading } from '@/components/PageLoading';
 
 const STATUS: Record<string, { label: string; color: string; bg: string; icon: string }> = {
   issued: { label: 'Emitida', color: '#22c55e', bg: 'rgba(34,197,94,0.12)', icon: '✅' },
@@ -93,6 +94,8 @@ export default function NotasPage() {
     showToast('Nota fiscal cancelada', 'success');
     load();
   };
+
+  if (loading) return <PageLoading title="Notas fiscais" hint="Carregando as emissões de NFC-e" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

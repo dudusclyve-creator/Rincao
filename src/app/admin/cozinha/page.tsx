@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { ChefHat, AlertTriangle, Flame, Timer, MessageSquare, PlusCircle, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { PageLoading } from '@/components/PageLoading';
 
 const STATUS_NEXT: Record<string, string> = { confirmado: 'preparo', preparo: 'pronto' };
 const STATUS_LABEL: Record<string, string> = { confirmado: 'A PREPARAR', preparo: 'EM PREPARO', pronto: 'PRONTO' };
@@ -80,6 +81,8 @@ function MiniPedido({ o, cor }: { o: any; cor: string }) {
 export default function Cozinha() {
   const [orders, setOrders] = useState<any[]>([]);
   const [cancelados, setCancelados] = useState<any[]>([]);
+  // primeira carga: a tela só aparece com os pedidos reais (nada de "0 pedidos")
+  const [loaded, setLoaded] = useState(false);
   const [showReady, setShowReady] = useState(true);
   const [showDone, setShowDone] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -113,6 +116,7 @@ export default function Cozinha() {
     };
     setOrders(doTurno(recentes));
     setCancelados(doTurno(canc));
+    setLoaded(true);
   };
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
 
@@ -134,6 +138,8 @@ export default function Cozinha() {
       return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
   }, [list]);
+
+  if (!loaded) return <PageLoading title="Cozinha" hint="Buscando os pedidos em preparo" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

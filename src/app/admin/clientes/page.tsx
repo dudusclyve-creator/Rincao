@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Users, Phone, MapPin, TrendingUp, Clock, ChevronDown, ChevronUp, X, Heart, Calendar } from 'lucide-react';
 import { BRL, formatPhone, waNumber } from '@/lib/utils';
+import { PageLoading } from '@/components/PageLoading';
 
 const TIER_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
   vip: { label: 'VIP', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', icon: '👑' },
@@ -16,6 +17,7 @@ const TYPE_LABELS: Record<string, string> = { entrega: 'Entrega', mesa: 'Mesa', 
 export default function Clientes() {
   const [raw, setRaw] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
+  const [loaded, setLoaded] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'total' | 'orders' | 'last' | 'ticket'>('last');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -44,6 +46,7 @@ export default function Clientes() {
     const data = await fetch(`/api/customers?q=${encodeURIComponent(query)}`).then((r) => r.json());
     setRaw(data.customers || []);
     setStats(data.stats || null);
+    setLoaded(true);
   };
 
   const setTier = async (id: string, tier: string) => {
@@ -101,6 +104,8 @@ export default function Clientes() {
 
   const tierColors: Record<string, string> = { vip: '#f59e0b', regular: '#22c55e', recorrente: '#3b82f6', novo: '#6b7280' };
   const avatarColors = ['#e11d48', '#f59e0b', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899'];
+
+  if (!loaded) return <PageLoading title="Clientes" hint="Carregando clientes e estatísticas" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

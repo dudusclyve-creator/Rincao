@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { BRL, playDropSound, showToast, norm } from '@/lib/utils';
 import { useScrollRail } from '@/lib/useScrollRail';
 import { ItemCard } from '@/components/ItemCard';
+import { PageLoading } from '@/components/PageLoading';
 import QRCode from 'qrcode';
 import {
   Users, Plus, Minus, X, Search, ArrowRightLeft, Receipt,
@@ -664,6 +665,8 @@ function TableQrModal({ table, onClose }: { table: any; onClose: () => void }) {
 export default function Mesas() {
   const [tables, setTables] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  // só desenha o salão depois da primeira carga (nada de tudo livre / 0 ocupadas)
+  const [loaded, setLoaded] = useState(false);
   const [turno, setTurno] = useState('');
   const [menu, setMenu] = useState<any>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -710,6 +713,7 @@ export default function Mesas() {
     setMenu(m);
     // turno aberto: a comanda da mesa só mostra o que é deste turno, igual à cozinha
     if (cx && !cx.error) setTurno(cx.turno ? String(cx.turno) : '');
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -1007,6 +1011,8 @@ export default function Mesas() {
     // o operador volta para a lista com o rascunho intacto
     setProductModal(p);
   };
+
+  if (!loaded) return <PageLoading title="Mesas" hint="Carregando o salão e as comandas abertas" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

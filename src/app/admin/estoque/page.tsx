@@ -2,11 +2,13 @@
 import { useEffect, useState } from 'react';
 import { Package, Plus, ArrowDownCircle, ArrowUpCircle, AlertTriangle, Search, Trash2, Edit3, Check, X, BarChart3 } from 'lucide-react';
 import { BRL } from '@/lib/utils';
+import { PageLoading } from '@/components/PageLoading';
 
 type Movement = { id: string; kind: string; qty: number; reason?: string; createdAt: string };
 
 export default function Estoque() {
   const [list, setList] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [f, setF] = useState({ name: '', unit: 'un', qty: 0, minQty: 0 });
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -19,7 +21,11 @@ export default function Estoque() {
   // Confirmacao na propria tela: o confirm() do sistema travava o teclado no app.
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
 
-  const load = async () => setList(await fetch('/api/inventory').then((r) => r.json()));
+  const load = async () => {
+    const l = await fetch('/api/inventory').then((r) => r.json()).catch(() => []);
+    setList(Array.isArray(l) ? l : []);
+    setLoaded(true);
+  };
   useEffect(() => { load(); }, []);
 
   const filtered = list.filter((i) => !search || i.name.toLowerCase().includes(search.toLowerCase()));
@@ -71,6 +77,8 @@ export default function Estoque() {
     await fetch(`/api/inventory?id=${id}`, { method: 'DELETE' });
     load();
   };
+
+  if (!loaded) return <PageLoading title="Estoque" hint="Carregando itens e movimentações" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

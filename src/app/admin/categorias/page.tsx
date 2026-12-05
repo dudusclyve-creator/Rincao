@@ -1,17 +1,23 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { PageLoading } from '@/components/PageLoading';
 
 // Sem prompt()/confirm() do sistema: no app portatil eles travavam o teclado.
 // Renomear e excluir acontecem na propria linha.
 export default function Categorias() {
   const [list, setList] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [delId, setDelId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const load = async () => setList(await fetch('/api/categories').then((r) => r.json()));
+  const load = async () => {
+    const l = await fetch('/api/categories').then((r) => r.json()).catch(() => []);
+    setList(Array.isArray(l) ? l : []);
+    setLoaded(true);
+  };
   useEffect(() => { load(); }, []);
 
   const patch = async (id: string, data: any) => {
@@ -37,6 +43,8 @@ export default function Categorias() {
       await load();
     } finally { setSaving(false); }
   };
+
+  if (!loaded) return <PageLoading title="Categorias" hint="Carregando as categorias do cardápio" />;
 
   return (
     <div>

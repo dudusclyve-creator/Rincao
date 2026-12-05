@@ -6,6 +6,7 @@ import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2 } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
 import { MarkPaidModal } from '@/components/MarkPaidModal';
+import { PageLoading } from '@/components/PageLoading';
 import QRCode from 'qrcode';
 
 const COLUMNS = [
@@ -377,6 +378,8 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
 
 export default function Pedidos() {
   const [orders, setOrders] = useState<any[]>([]);
+  // só libera a tela depois da primeira busca: evita mostrar 0 pedidos / R$ 0
+  const [loaded, setLoaded] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
   const prevCount = useRef(0);
   // busca incremental: guarda os pedidos já carregados e a data do último
@@ -451,6 +454,7 @@ export default function Pedidos() {
     if (prevCount.current && turnoOrders.length > prevCount.current) playNewOrderSound();
     prevCount.current = turnoOrders.length;
     setOrders(turnoOrders);
+    setLoaded(true);
   };
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
 
@@ -745,6 +749,8 @@ export default function Pedidos() {
   const grouped = COLUMNS.map((col) => ({ ...col, orders: activeOrders.filter((o) => STATUS_MAP[o.status] === col.id) }));
   const totalReceita = concluidos.reduce((s: number, o: any) => s + o.total, 0);
 
+
+  if (!loaded) return <PageLoading title="Pedidos" hint="Carregando os pedidos do turno" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

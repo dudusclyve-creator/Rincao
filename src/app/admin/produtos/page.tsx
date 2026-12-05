@@ -6,6 +6,7 @@ import {
   Copy, Eye, EyeOff, ChevronUp, Package, Star, Flame, X, Check,
   GripVertical,
 } from 'lucide-react';
+import { PageLoading } from '@/components/PageLoading';
 
 /* ══════════ IMAGE UPLOAD ══════════ */
 // Foto de celular vem com 3–5 MB e o cardápio mostra dezenas de fotos. Aqui a
@@ -90,6 +91,7 @@ export default function CardapioAdmin() {
   const [products, setProducts] = useState<any[]>([]);
   const [addonGroups, setAddonGroups] = useState<any[]>([]);
   const [groupsList, setGroupsList] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [newCatName, setNewCatName] = useState('');
   const [showNew, setShowNew] = useState(false);
@@ -118,12 +120,17 @@ export default function CardapioAdmin() {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const load = async () => {
-    const [c, p, g] = await Promise.all([
-      fetch('/api/categories').then((r) => r.json()),
-      fetch('/api/products').then((r) => r.json()),
-      fetch('/api/addon-groups').then((r) => r.json()),
-    ]);
-    setCats(c); setProducts(p); setAddonGroups(g); setGroupsList(g);
+    try {
+      const [c, p, g] = await Promise.all([
+        fetch('/api/categories').then((r) => r.json()),
+        fetch('/api/products').then((r) => r.json()),
+        fetch('/api/addon-groups').then((r) => r.json()),
+      ]);
+      setCats(Array.isArray(c) ? c : []);
+      setProducts(Array.isArray(p) ? p : []);
+      setAddonGroups(Array.isArray(g) ? g : []);
+      setGroupsList(Array.isArray(g) ? g : []);
+    } finally { setLoaded(true); }
   };
   useEffect(() => { load(); }, []);
 
@@ -288,6 +295,8 @@ export default function CardapioAdmin() {
     await fetch(`/api/addon-groups?id=${id}`, { method: 'DELETE' });
     load();
   };
+
+  if (!loaded) return <PageLoading title="Cardápio" hint="Carregando categorias e produtos" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>

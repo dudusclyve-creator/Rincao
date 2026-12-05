@@ -9,6 +9,7 @@ import {
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { PageLoading } from '@/components/PageLoading';
 
 const MotorcycleIcon = ({ size = 14, className = '', style }: { size?: number; className?: string; style?: React.CSSProperties }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} style={style}>
@@ -88,6 +89,7 @@ export default function Entregas() {
   const [drivers, setDrivers] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [areas, setAreas] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [tab, setTab] = useState<Tab>('pedidos');
   const [newDriverName, setNewDriverName] = useState('');
   const [newDriverPhone, setNewDriverPhone] = useState('');
@@ -118,6 +120,7 @@ export default function Entregas() {
     setDrivers(d);
     setOrders(o);
     setAreas(a);
+    setLoaded(true);
   }, []);
 
   useEffect(() => { load(); const t = setInterval(() => { if (!draggingRef.current) load(); }, 8000); return () => clearInterval(t); }, [load]);
@@ -219,6 +222,8 @@ export default function Entregas() {
     { id: 'bairros', label: 'Bairros', icon: LayoutGrid, count: areas.length, color: '#3b82f6' },
     { id: 'relatorio', label: 'Relatório', icon: BarChart3, count: reportOrders.length, color: '#a855f7' },
   ];
+
+  if (!loaded) return <PageLoading title="Entregas" hint="Carregando entregadores, bairros e pedidos" />;
 
   return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5" style={{ background: '#1a1520', color: '#f0e8e0' }}>
