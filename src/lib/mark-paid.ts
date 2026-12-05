@@ -4,7 +4,9 @@ import { parsePayments } from '@/lib/payments';
 
 // Marca um pedido como pago na mao (conferencia humana): usado no botao
 // "Marcar pago" de Pedidos e no PIX manual. Nao cria cobranca nenhuma e nao
-// cobra taxa: registra o valor da venda no caixa aberto e fecha o pagamento.
+// cobra taxa: fecha o pagamento do pedido. O valor entra no caixa aberto
+// quando o pedido for CONCLUIDO (nao na confirmacao do pagamento), para o
+// caixa bater com o dinheiro que realmente saiu da gaveta.
 //
 // Pagamento dividido ("pix:20,dinheiro:38") tambem pode ser confirmado: cada
 // parte entra no caixa na sua forma, sem duplicar a venda.
@@ -106,24 +108,6 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
       await tx.payment.createMany({ data: splitParts.map((p) => ({ orderId: order.id, method: p.method, amount: p.amount })) });
     } else {
       await tx.payment.create({ data: { orderId: order.id, method: pay, amount } });
-    }
-
-    if (open?.id) {
-      const inOpen = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda', registerId: open.id } });
-      const anywhere = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda' } });
-      if (split) {
-        // uma venda por pedido, uma linha por forma de pagamento
-        if (inOpen > 0) await tx.cashMovement.deleteMany({ where: { orderId: order.id, kind: 'venda', registerId: open.id } });
-        if (inOpen > 0 || !anywhere) {
-          for (const p of splitParts) {
-            await tx.cashMovement.create({ data: { registerId: open.id, kind: 'venda', method: p.method, amount: p.amount, reason, orderId: order.id } });
-          }
-        }
-      } else if (inOpen > 0) {
-        await tx.cashMovement.updateMany({ where: { orderId: order.id, kind: 'venda', registerId: open.id }, data: { method: pay, amount } });
-      } else if (!anywhere) {
-        await tx.cashMovement.create({ data: { registerId: open.id, kind: 'venda', method: pay, amount, reason, orderId: order.id } });
-      }
     }
 
     if (order.tableId) {

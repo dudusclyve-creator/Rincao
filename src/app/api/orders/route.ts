@@ -128,13 +128,12 @@ async function syncOrderMoney(orderId: string, number: number, total: number, ag
     }
     return paymentStr;
   }
-  // nunca lancado: cria agora se o pedido ja deve contar no caixa.
-  // (mesa do salao conta so quando a conta e paga; pedido antigo que so foi
-  // editado nao entra no caixa de agora, mas o que esta sendo concluido agora
-  // entra mesmo tendo sido aberto antes da meia-noite)
+  // nunca lancado: cria agora so se o pedido esta sendo concluido. Pedido em
+  // andamento (novo/confirmado/preparo/entrega) NAO soma no caixa — o caixa
+  // precisa bater com o dinheiro que realmente saiu da gaveta.
   const anywhere = await prisma.cashMovement.count({ where: { orderId, kind: 'venda' } });
   const mesmoDia = new Date(ord.createdAt).toDateString() === new Date().toDateString();
-  const deveContar = anywhere === 0 && (agora || mesmoDia) && (ord.status === 'concluido' || ord.type !== 'mesa');
+  const deveContar = anywhere === 0 && ord.status === 'concluido' && (agora || mesmoDia);
   if (deveContar) {
     for (const p of parts) {
       await prisma.cashMovement.create({ data: { registerId: openReg.id, kind: 'venda', method: p.method, amount: p.amount, reason: `Pedido #${number}`, orderId } });
@@ -533,13 +532,12 @@ export async function POST(req: Request) {
   const turnoSetting = await prisma.setting.findUnique({ where: { key: 'turno_number' } });
   const turnoId = turnoSetting?.value || '1';
 
-  // venda que ja entra no caixa junto com o pedido:
-  //  - PDV (balcao/retirada/entrega/mesa): pago na hora, inclusive dividido
-  //  - cardapio: pedido pago no site (mesa paga no fechamento da mesa)
-  const cashAtCreation = !pixPending && (orderSource === 'pdv' || (orderSource === 'cardapio' && orderType !== 'mesa' && !tableOrder));
+  // A venda NÃO entra no caixa na criação: o caixa só passa a somar o pedido
+  // quando ele é concluído (ver syncOrderMoney). Assim o total do caixa bate
+  // com o que realmente saiu da gaveta / foi recebido. As parcelas ficam
+  // registradas no próprio pedido desde já.
   const cashTotal = Math.max(0, Math.round((total - cardFee) * 100) / 100);
   const cashParts = parsePayments(b.payment || 'pix', cashTotal);
-  const cashReason = orderSource === 'pdv' ? 'PDV' : 'Pedido';
 
   // PDV (venda manual, paga na hora) nao pode ser lancado com o caixa fechado:
   // senao a venda existe mas o dinheiro nao entra no caixa. O site (cardapio)
@@ -554,9 +552,9 @@ export async function POST(req: Request) {
     }
   }
 
-  // pedido + lancamento no caixa na MESMA requisicao: se o caixa nao receber
-  // (dividido, conexao caindo, etc.) o pedido tambem nao e criado — nunca fica
-  // venda no sistema sem o dinheiro no caixa.
+  // pedido + conferencia do caixa na MESMA requisicao: se o caixa estiver
+  // fechado o pedido do PDV nem é criado. O valor só entra no caixa depois,
+  // quando o pedido é concluído (nunca fica venda somada sem ter concluído).
   //
   // O numero do pedido e unico: se dois pedidos do site chegarem no mesmo
   // instante os dois leriam o mesmo "ultimo numero". Nesse caso o banco recusa
@@ -570,11 +568,11 @@ export async function POST(req: Request) {
     cashRegisterOpen = true;
     try {
       order = await prisma.$transaction(async (tx) => {
-        const open = cashAtCreation
-          ? await tx.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } })
-          : null;
         // corrida: o caixa pode ter sido fechado entre a checagem e a transacao
-        if (cashAtCreation && !open && orderSource === 'pdv') throw new Error('CASH_CLOSED');
+        if (orderSource === 'pdv') {
+          const open = await tx.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+          if (!open) throw new Error('CASH_CLOSED');
+        }
         const created = await tx.order.create({
           data: {
             number: seq,
@@ -598,16 +596,6 @@ export async function POST(req: Request) {
           },
           include: { items: true },
         });
-        if (cashAtCreation) {
-          if (!open) cashRegisterOpen = false;
-          else {
-            for (const p of cashParts) {
-              await tx.cashMovement.create({
-                data: { registerId: open.id, kind: 'venda', method: p.method, amount: p.amount, reason: `${cashReason} #${created.number}`, orderId: created.id },
-              });
-            }
-          }
-        }
         return created;
       });
       break;
@@ -644,7 +632,7 @@ export async function POST(req: Request) {
   }
 
   // pedidos de mesa (cardapio) pagam somente no fechamento da mesa (mesas/closeTable);
-  // PDV e cardapio ja foram lancados no caixa na criacao (transacao acima)
+  // qualquer pedido entra no caixa apenas quando é concluído
   return NextResponse.json({ ...order, cashRegisterOpen, pixPending });
 }
 

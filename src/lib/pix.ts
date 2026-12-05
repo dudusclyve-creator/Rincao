@@ -199,12 +199,6 @@ export async function switchPixPayment(orderId: string, method: string) {
         await tx.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
       }
     }
-    if (open?.id && total > 0) {
-      const jaLancado = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda' } });
-      if (!jaLancado) {
-        await tx.cashMovement.create({ data: { registerId: open.id, kind: 'venda', method: pay, amount: total, reason, orderId: order.id } });
-      }
-    }
     if (order.tableId) {
       await tx.tableMap.update({ where: { id: order.tableId }, data: { status: 'ocupada' } }).catch(() => {});
     }
@@ -272,16 +266,6 @@ async function approveOrder(order: any, mp?: any) {
       const prod = await tx.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
       if (prod?.inventoryItemId) {
         await tx.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
-      }
-    }
-    if (open?.id && amount > 0) {
-      // se a mesa/pedido ja tinha sido lancado no caixa (ex.: mesa fechada antes
-      // do webhook chegar), nao lanca de novo
-      const jaLancado = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda' } });
-      if (!jaLancado) {
-        await tx.cashMovement.create({
-          data: { registerId: open.id, kind: 'venda', method: 'pix', amount, reason, orderId: order.id },
-        });
       }
     }
     // taxa do Mercado Pago (R$ 0,06 no PIX de R$ 6,00, por exemplo): sai do
