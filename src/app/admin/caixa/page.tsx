@@ -1235,6 +1235,18 @@ export default function Caixa() {
               )}
               {receivables.map((o: any) => {
                 const st = ({ novo: { label: 'Novo', color: '#3b82f6' }, confirmado: { label: 'Confirmado', color: '#22c55e' }, preparo: { label: 'Em preparo', color: '#f59e0b' }, pronto: { label: 'Pronto', color: '#8b5cf6' }, entrega: { label: 'Em entrega', color: '#06b6d4' }, aguardando_pagamento: { label: 'Aguardando PIX', color: '#f59e0b' } } as Record<string, { label: string; color: string }>)[o.status] || { label: o.status, color: '#6b7280' };
+                // forma de pagamento combinada para o pedido: dinheiro, cartão ou PIX
+                const rawPay = String(o.payment || '').trim();
+                const parts = rawPay.split(',').filter(Boolean).map((p) => {
+                  const [m, v] = p.split(':');
+                  return { m: String(m || '').trim(), v: Number(v) || 0 };
+                });
+                const nameOf = (m: string) => m === 'dinheiro' ? 'Dinheiro' : m === 'pix' ? 'PIX' : m === 'debito' ? 'Débito' : m === 'credito' ? 'Crédito' : m;
+                const colorOf = (m: string) => m === 'dinheiro' ? '#f59e0b' : m === 'pix' ? '#22c55e' : m === 'debito' ? '#06b6d4' : m === 'credito' ? '#8b5cf6' : '#9ca3af';
+                const methodText = parts.length > 1
+                  ? parts.map((p) => `${nameOf(p.m)} ${BRL(p.v)}`).join(' + ')
+                  : (rawPay ? nameOf(parts[0]?.m || rawPay) : 'Não definido');
+                const methodColor = parts.length > 1 ? '#a78bfa' : colorOf(parts[0]?.m || rawPay);
                 return (
                   <div key={o.id} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl"
                     style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1254,7 +1266,13 @@ export default function Caixa() {
                         {st && <span className="font-bold" style={{ color: st.color }}>• {st.label}</span>}
                       </p>
                     </div>
-                    <p className="text-xs font-black shrink-0" style={{ color: '#f59e0b' }}>{BRL(o.total)}</p>
+                    <div className="shrink-0 text-right">
+                      <p className="text-xs font-black" style={{ color: '#f59e0b' }}>{BRL(o.total)}</p>
+                      <span className="inline-flex items-center gap-1 mt-0.5 text-[9px] font-black px-1.5 py-0.5 rounded-md"
+                        style={{ color: methodColor, background: `${methodColor}18`, border: `1px solid ${methodColor}35` }}>
+                        {methodText}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
