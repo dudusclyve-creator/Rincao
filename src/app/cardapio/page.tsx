@@ -598,8 +598,8 @@ export default function CardapioPage() {
 
       {/* ===== MOBILE CART BAR ===== */}
       {cart.items.length > 0 && !cartOpen && (
-        <button onClick={() => open && setCartOpen(true)} disabled={!open} className="lg:hidden fixed bottom-4 inset-x-4 rounded-2xl py-3.5 font-bold text-white shadow-xl z-20 flex items-center justify-between px-5 transition-all duration-200 hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: '#6b3a1f' }}>
-          <span className="flex items-center gap-2"><span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px]">{totalItems}</span>Ver sacola</span>
+        <button onClick={() => open && setCartOpen(true)} disabled={!open} className="lg:hidden fixed bottom-4 inset-x-4 rounded-2xl py-3.5 font-bold shadow-xl z-20 flex items-center justify-between px-5 transition-all duration-200 hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: 'linear-gradient(95deg, #e8c193 0%, #d4a574 100%)', color: '#3A2010', boxShadow: '0 16px 34px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.14)' }}>
+          <span className="flex items-center gap-2"><span className="w-5 h-5 rounded-full flex items-center justify-center text-[10px]" style={{ background: 'rgba(58,32,16,0.15)' }}>{totalItems}</span>Ver sacola</span>
           <span>{BRL(cart.subtotal)}</span>
         </button>
       )}
@@ -962,6 +962,30 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     }
   };
 
+  // PIX pela chave da loja: o QR sai com o valor do pedido (entrega inclusa).
+  // Sem Mercado Pago a confirmacao e manual, entao a tela orienta a guardar o
+  // comprovante e seguir para o resumo/WhatsApp.
+  const startStaticPix = async (order: any) => {
+    setPixLoading(true);
+    setPixStatus('pending');
+    try {
+      const r = await fetch('/api/pix/static', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.id }),
+      }).then((x) => x.json()).catch(() => null);
+      if (!r?.payload) {
+        setPix({ order, error: r?.error || 'Não foi possível gerar o QR Code PIX agora.', static: true });
+        setPixStatus('error');
+        return;
+      }
+      setPix({ order, qr: r.payload, total: r.total, static: true });
+    } catch {
+      setPix({ order, error: 'Sem conexão para gerar o PIX.', static: true });
+      setPixStatus('error');
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
   // polling da confirmacao: o webhook do Mercado Pago grava no banco e esta
   // consulta (que tambem pergunta direto ao MP) libera a tela
   useEffect(() => {
@@ -1034,7 +1058,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     if (!f.name || !f.phone) { showToast('Informe nome e telefone', 'warning'); return; }
     if (f.phone.replace(/\D/g, '').length < 8) { showToast('Telefone incompleto — informe DDD + número (BR) ou +598...', 'warning'); return; }
     if (deliveryType === 'entrega' && !addrOk) { showToast('Informe o endereço da entrega', 'warning'); return; }
-    const cpfDigits = (f.cpf || '').replace(/\D/g, '');
+    const cpfDigits = emitNota ? (f.cpf || '').replace(/\D/g, '') : '';
     if (cpfDigits.length > 0 && !docValido(cpfDigits)) { showToast('CPF/CNPJ incompleto — complete os 11 dígitos do CPF ou 14 do CNPJ, ou deixe em branco', 'warning'); return; }
     if (deliveryType === 'entrega' && restaurant.minOrder && cart.subtotal < restaurant.minOrder) {
       showToast(`Pedido mínimo: ${BRL(restaurant.minOrder)}`, 'warning'); return;
@@ -1052,10 +1076,24 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
       note: cart.note, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons, note: i.note })),
       emitRequested: deliveryType === 'entrega' || emitNota,
     })}).then((r) => r.json());
-    // PIX automatico (retirada/consumo no local): abre o QR com o valor e so
-    // mostra "pedido feito" depois que o banco confirmar
+    // pedido recusado (produto esgotou, caixa fechado, etc.): avisa em vez de
+    // abrir a tela de "pedido feito" com dados vazios
+    if (!order?.id) {
+      showToast(order?.error || 'Não foi possível finalizar o pedido. Tente de novo.', 'warning');
+      return;
+    }
+    const doneOrder = { ...order, addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
+    // PIX automatico (Mercado Pago): abre o QR com o valor e so mostra "pedido
+    // feito" depois que o banco confirmar
     if (order?.pixPending) { await startPix(order); return; }
-    setDone({ ...order, addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) });
+    // PIX pela chave da loja (sem Mercado Pago): mostra o QR com o valor,
+    // inclusive nos pedidos de entrega. Mesa continua pagando no fechamento.
+    if (f.payment === 'pix' && !isMesa) {
+      onOrderDone?.({ ...order, customerPhone: f.phone });
+      await startStaticPix(doneOrder);
+      return;
+    }
+    setDone(doneOrder);
     onOrderDone?.({ ...order, customerPhone: f.phone });
     } finally { setSubmitting(false); }
   };
@@ -1072,7 +1110,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             </div>
             <h2 className="text-lg font-bold text-gray-900 mt-2">Pedido #{pix.order?.number} — PIX</h2>
             <p className="text-[11px] text-gray-400 mt-0.5">
-              {deliveryType === 'local' ? 'Consumo no local' : 'Retirada no balcão'} • pagamento automático
+              {isMesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? '🛵 Entrega' : deliveryType === 'retirada' ? '🚶 Retirada' : '🏠 No local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
             </p>
             <p className="text-2xl font-black text-gray-900 mt-3">{BRL(Number(pix.total || pix.order?.total || 0))}</p>
           </div>
@@ -1080,7 +1118,14 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
           {failed ? (
             <div className="mt-4 rounded-xl p-3 text-center" style={{ background: '#fef2f2' }}>
               <p className="text-[11px] font-bold" style={{ color: '#dc2626' }}>{String(pix.error || 'Não foi possível gerar o PIX.')}</p>
-              <button onClick={() => startPix(pix.order)} disabled={pixLoading} className="mt-2 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#dc2626', color: '#fff' }}>Tentar de novo</button>
+              {pix.static && restaurant.pixKey && (
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  <p className="text-[11px] text-gray-600">Chave PIX: <b className="text-gray-800">{restaurant.pixKey}</b></p>
+                  <button onClick={copyPixKey} className="text-[10px] font-bold px-2 py-1 rounded-md" style={pixCopied ? { background: '#16a34a', color: '#fff' } : { background: '#e5e7eb', color: '#374151' }}>{pixCopied ? '✅' : '📋'}</button>
+                </div>
+              )}
+              <button onClick={() => (pix.static ? startStaticPix(pix.order) : startPix(pix.order))} disabled={pixLoading} className="mt-2 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#dc2626', color: '#fff' }}>{pixLoading ? 'Gerando...' : 'Tentar de novo'}</button>
+              <button onClick={() => setDone({ ...pix.order })} className="block mx-auto mt-2 text-[10px] underline text-gray-500">Continuar sem o QR</button>
             </div>
           ) : expired ? (
             <div className="mt-4 rounded-xl p-3 text-center" style={{ background: '#fffbeb' }}>
@@ -1095,13 +1140,25 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
               <button onClick={copyPixCode} className="w-full mt-3 rounded-xl py-2.5 text-xs font-bold transition-all" style={pixCodeCopied ? { background: '#16a34a', color: '#fff' } : { background: '#f3f4f6', color: '#374151' }}>
                 {pixCodeCopied ? '✅ Código copiado' : '📋 Copiar código PIX (copia e cola)'}
               </button>
-              <div className="mt-3 flex items-center justify-center gap-2">
-                <span className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#16a34a', borderTopColor: 'transparent' }} />
-                <p className="text-[11px] font-bold" style={{ color: '#16a34a' }}>Aguardando confirmação do banco...</p>
-              </div>
-              <p className="text-[10px] text-center text-gray-400 mt-1.5">
-                A confirmação é automática — pode deixar esta tela aberta. {pix.expiresAt ? `Expira às ${new Date(pix.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : ''}
-              </p>
+              {pix.static ? (
+                <>
+                  <div className="mt-3 rounded-xl p-3 text-center" style={{ background: '#ecfdf5' }}>
+                    <p className="text-[11px] font-bold" style={{ color: '#166534' }}>Pague pelo app do banco e guarde o comprovante.</p>
+                    <p className="text-[10px] text-gray-500 mt-1">O pedido já foi enviado para a loja. Ela confere o PIX e começa a preparar.</p>
+                  </div>
+                  <button onClick={() => setDone({ ...pix.order })} className="w-full mt-3 rounded-xl py-3 font-bold text-white text-xs transition-all hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Já paguei — ver resumo do pedido</button>
+                </>
+              ) : (
+                <>
+                  <div className="mt-3 flex items-center justify-center gap-2">
+                    <span className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#16a34a', borderTopColor: 'transparent' }} />
+                    <p className="text-[11px] font-bold" style={{ color: '#16a34a' }}>Aguardando confirmação do banco...</p>
+                  </div>
+                  <p className="text-[10px] text-center text-gray-400 mt-1.5">
+                    A confirmação é automática — pode deixar esta tela aberta. {pix.expiresAt ? `Expira às ${new Date(pix.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : ''}
+                  </p>
+                </>
+              )}
             </>
           )}
 
@@ -1163,26 +1220,18 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
                 )}
               </div>
             )}
-            {deliveryType === 'entrega' && (
-              <>
-                <input className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CPF ou CNPJ (opcional — para a nota fiscal)" inputMode="numeric" maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} />
-                <p className="text-[10px] text-gray-400 -mt-1">Se preencher, o CPF/CNPJ sai como destinatário da nota. Sem documento a nota sai como consumidor não identificado.</p>
-              </>
-            )}
-            {deliveryType !== 'entrega' && (
-              <div className="rounded-xl p-3" style={{ background: '#f9f9f9', border: '1px solid #ececec' }}>
-                <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                  <input type="checkbox" checked={emitNota} onChange={(e) => setEmitNota(e.target.checked)} className="w-4 h-4" style={{ accentColor: '#6b3a1f' }} />
-                  <span className="text-xs font-bold" style={{ color: '#3a2515' }}>📋 Deseja emitir a nota fiscal?</span>
-                </label>
-                {emitNota && (
-                  <>
-                    <input autoFocus className="mt-2.5 w-full rounded-xl px-4 py-3 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CPF ou CNPJ (opcional — para a nota fiscal)" inputMode="numeric" maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} />
-                    <p className="text-[10px] text-gray-400 mt-1.5">Se preencher, o CPF/CNPJ entra como destinatário da nota. Sem documento a nota sai como consumidor não identificado.</p>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="rounded-xl p-3" style={{ background: '#f9f9f9', border: '1px solid #ececec' }}>
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input type="checkbox" checked={emitNota} onChange={(e) => setEmitNota(e.target.checked)} className="w-4 h-4" style={{ accentColor: '#6b3a1f' }} />
+                <span className="text-xs font-bold" style={{ color: '#3a2515' }}>📋 Deseja emitir a nota fiscal?</span>
+              </label>
+              {emitNota && (
+                <>
+                  <input autoFocus className="mt-2.5 w-full rounded-xl px-4 py-3 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CPF ou CNPJ (opcional — para a nota fiscal)" inputMode="numeric" maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} />
+                  <p className="text-[10px] text-gray-400 mt-1.5">Se preencher, o CPF/CNPJ entra como destinatário da nota. Sem documento a nota sai como consumidor não identificado.</p>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="mt-5">
@@ -1214,29 +1263,34 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
 
           {f.payment === 'pix' && (
             <div className="mt-3 p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-              {restaurant.pixConfigured && deliveryType !== 'entrega' && !isMesa ? (
+              {isMesa ? (
                 <div className="flex items-start gap-2">
-                  <span className="text-base">⚡</span>
+                  <span className="text-base">🍽</span>
                   <p className="text-[11px] leading-snug" style={{ color: '#166534' }}>
-                    <b>PIX automático:</b> ao finalizar, aparece o QR Code com o valor. O pedido é confirmado sozinho assim que o pagamento cair — não precisa mandar comprovante.
+                    <b>Mesa:</b> o pagamento é feito no fechamento da conta, no caixa.
                   </p>
                 </div>
               ) : (
-                <>
-                  <p className="text-[10px] font-semibold tracking-widest text-gray-400">Chave Pix</p>
-                  <div className="flex items-center justify-between gap-2 mt-1">
-                    <p className="text-sm font-bold text-gray-900">{restaurant.pixKey}</p>
-                    <button
-                      onClick={copyPixKey}
-                      className="shrink-0 flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg transition-all"
-                      style={pixCopied
-                        ? { background: '#16a34a', color: '#ffffff' }
-                        : { background: '#e5e7eb', color: '#374151' }}
-                    >
-                      {pixCopied ? '✅ Copiado' : '📋 Copiar'}
-                    </button>
-                  </div>
-                </>
+                <div className="flex items-start gap-2">
+                  <span className="text-base">📱</span>
+                  <p className="text-[11px] leading-snug" style={{ color: '#166534' }}>
+                    <b>PIX:</b> ao finalizar, aparece o QR Code com o valor total do pedido para pagar no app do seu banco.
+                  </p>
+                </div>
+              )}
+              {restaurant.pixKey && !isMesa && (
+                <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-gray-200">
+                  <p className="text-[10px] text-gray-500">Chave PIX: <b className="text-gray-700">{restaurant.pixKey}</b></p>
+                  <button
+                    onClick={copyPixKey}
+                    className="shrink-0 flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg transition-all"
+                    style={pixCopied
+                      ? { background: '#16a34a', color: '#ffffff' }
+                      : { background: '#e5e7eb', color: '#374151' }}
+                  >
+                    {pixCopied ? '✅ Copiado' : '📋 Copiar'}
+                  </button>
+                </div>
               )}
             </div>
           )}
