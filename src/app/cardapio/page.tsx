@@ -767,12 +767,27 @@ function CartDrawer(props: any) {
   const deliveryZones: Record<string, { name: string; fee: number }[]> = props.deliveryZones || DELIVERY_ZONES_FALLBACK;
   const mesa = props.mesa;
   const cart = useCart();
-  const [step, setStep] = useState(props.initialStep || 0);
+  const [step, setStep] = useState<number>(props.initialStep || 0);
   const [city, setCity] = useState('');
   const [bairro, setBairro] = useState('');
   const [street, setStreet] = useState('');
   const [num, setNum] = useState('');
   const [comp, setComp] = useState('');
+
+  // ao abrir o endereço, já mostra cidade/bairro/rua que o cliente tinha salvo
+  useEffect(() => {
+    if (step !== 2 || city) return;
+    const at = String(addressText || '').trim();
+    if (!at || (props.isPickupLabel && props.isPickupLabel(at))) return;
+    const cityKey = Object.keys(deliveryZones).find((k) => at.toLowerCase().endsWith(', ' + k.toLowerCase()));
+    if (cityKey) {
+      setCity(cityKey);
+      const zone = (deliveryZones[cityKey] || []).find((z) => at.toLowerCase().includes(z.name.toLowerCase()));
+      if (zone) setBairro(zone.name);
+    }
+    const m = at.split(' - ')[0].match(/^(.*?),\s*([^,]+)$/);
+    if (m) { if (!street) setStreet(m[1].trim()); if (!num) setNum(m[2].trim()); }
+  }, [step]);
 
   const fee = deliveryType === 'entrega' ? deliveryFee : 0;
 
@@ -782,13 +797,13 @@ function CartDrawer(props: any) {
         <h2 className="font-bold text-base" style={{ color: '#3a2515' }}>Seu carrinho</h2>
 
         {/* Botão de endereço */}
-        <button onClick={() => { if (mesa) return; setStep(step === 0 ? 1 : 0); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
+        <button onClick={() => { if (mesa) return; setStep((s) => (s === 0 ? (deliveryType === 'entrega' ? 2 : 1) : 0)); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
           <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: addressText ? '#6b3a1f' : '#e0d5c8' }}>
             <svg className="w-4 h-4" style={{ color: addressText ? '#fff' : '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           </div>
           <div className="text-left flex-1 min-w-0">
             <p className="text-[11px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !props.isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
-            {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? BRL(deliveryFee) : 'Defina o endereço'}</p>}
+            {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? BRL(deliveryFee) : 'Toque para escolher cidade e bairro'}</p>}
           </div>
           <svg className="w-4 h-4 shrink-0" style={{ color: '#b8906a', transform: step !== 0 ? 'rotate(180deg)' : '', transition: 'transform 0.2s', opacity: mesa ? 0 : 1 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
         </button>
@@ -811,49 +826,54 @@ function CartDrawer(props: any) {
         {step === 2 && !mesa && (
           <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
             <button onClick={() => setStep(1)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
-            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Cidade</p>
-            <div className="space-y-1.5">
-              {Object.keys(deliveryZones).map((c) => (
-                <button key={c} onClick={() => { setCity(c); setStep(3); }} className="w-full flex items-center justify-between p-2 rounded-lg text-left" style={{ background: city === c ? '#6b3a1f' : '#f5ebe0', color: city === c ? '#fff' : '#5a4030' }}>
-                  <span className="text-[11px] font-bold">{titleCase(c)}</span>
-                  <span className="text-[9px]">{deliveryZones[c].length} Bairros</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Endereço de entrega</p>
 
-        {step === 3 && !mesa && (
-          <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
-            <button onClick={() => setStep(2)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
-            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Bairro em {titleCase(city)}</p>
-            <div className="space-y-1 max-h-32 overflow-y-auto">
-              {(deliveryZones[city] || []).map((z) => (
-                <button key={z.name} onClick={() => { setBairro(z.name); setStep(4); }} className="w-full flex items-center justify-between p-2 rounded-lg text-left" style={{ background: bairro === z.name ? '#6b3a1f' : '#f5ebe0', color: bairro === z.name ? '#fff' : '#5a4030' }}>
-                  <span className="text-[11px] font-bold">{titleCase(z.name)}</span>
-                  <span className="text-[10px] font-bold">+{BRL(z.fee)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+            {Object.keys(deliveryZones).length === 0 ? (
+              <p className="text-[11px] font-semibold py-2" style={{ color: '#b91c1c' }}>Nenhuma área de entrega disponível agora. Fale com a loja pelo WhatsApp.</p>
+            ) : (
+              <div className="space-y-2">
+                <label className="block">
+                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Cidade</span>
+                  <select value={city} onChange={(e) => { setCity(e.target.value); setBairro(''); }}
+                    className="w-full rounded-lg px-2.5 py-2 text-[11px] outline-none mt-0.5"
+                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
+                    <option value="">Selecione a cidade</option>
+                    {Object.keys(deliveryZones).map((c) => (
+                      <option key={c} value={c}>{titleCase(c)}</option>
+                    ))}
+                  </select>
+                </label>
 
-        {step === 4 && !mesa && (
-          <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
-            <button onClick={() => setStep(3)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
-            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>{titleCase(bairro)}, {titleCase(city)}</p>
-            <div className="space-y-2">
-              <input className="w-full rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Rua *" value={street} onChange={(e) => setStreet(e.target.value)} />
-              <div className="flex gap-2">
-                <input className="w-20 shrink-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Nº *" value={num} onChange={(e) => setNum(e.target.value)} />
-                <input className="flex-1 min-w-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Compl." value={comp} onChange={(e) => setComp(e.target.value)} />
+                <label className="block">
+                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Bairro</span>
+                  <select value={bairro} disabled={!city} onChange={(e) => setBairro(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-2 text-[11px] outline-none mt-0.5 disabled:opacity-50"
+                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
+                    <option value="">{city ? 'Selecione o bairro' : 'Escolha a cidade primeiro'}</option>
+                    {(deliveryZones[city] || []).map((z) => (
+                      <option key={z.name} value={z.name}>{titleCase(z.name)} — {BRL(z.fee)}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <input className="w-full rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Rua *" value={street} onChange={(e) => setStreet(e.target.value)} />
+                <div className="flex gap-2">
+                  <input className="w-20 shrink-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Nº *" value={num} onChange={(e) => setNum(e.target.value)} />
+                  <input className="flex-1 min-w-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Compl." value={comp} onChange={(e) => setComp(e.target.value)} />
+                </div>
+                {city && bairro && (
+                  <p className="text-[10px] font-bold" style={{ color: '#6b3a1f' }}>
+                    Entrega em {titleCase(bairro)}: {BRL(((deliveryZones[city] || []).find((z) => z.name === bairro)?.fee) || 0)}
+                  </p>
+                )}
               </div>
-            </div>
+            )}
+
             <button onClick={() => {
-              if (!street || !num) { showToast('Informe rua e número', 'warning'); return; }
+              if (!city || !bairro || !street || !num) { showToast('Escolha cidade, bairro e informe rua e número', 'warning'); return; }
               setAddressText(`${street}, ${num}${comp ? ' - ' + comp : ''} - ${bairro}, ${city}`);
               setStep(0);
-            }} className="w-full rounded-lg py-2 font-bold text-white text-[11px] mt-2" style={{ background: '#6b3a1f' }}>Salvar</button>
+            }} className="w-full rounded-lg py-2 font-bold text-white text-[11px] mt-2 transition-all active:scale-[0.99]" style={{ background: '#6b3a1f' }}>Salvar endereço</button>
           </div>
         )}
 
