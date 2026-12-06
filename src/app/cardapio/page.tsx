@@ -773,6 +773,15 @@ function CartDrawer(props: any) {
   const [street, setStreet] = useState('');
   const [num, setNum] = useState('');
   const [comp, setComp] = useState('');
+  const [addrWarn, setAddrWarn] = useState(false);
+  const addrRef = useRef<HTMLDivElement | null>(null);
+
+  // ao abrir o formulário de endereço, rola a gaveta até ele (fica visível no celular)
+  useEffect(() => {
+    if (step !== 2) return;
+    const t = setTimeout(() => addrRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+    return () => clearTimeout(t);
+  }, [step]);
 
   // ao abrir o endereço, já mostra cidade/bairro/rua que o cliente tinha salvo
   useEffect(() => {
@@ -816,7 +825,8 @@ function CartDrawer(props: any) {
               {[{ id: 'entrega', icon: '🛵', label: 'Entrega' }, { id: 'retirada', icon: '🚶', label: 'Retirada' }, { id: 'local', icon: '🏠', label: 'No local' }].map((t) => (
                 <button key={t.id} onClick={() => { if (t.id === 'entrega') { props.applyMode('entrega'); setStep(2); } else { props.applyMode(t.id); setStep(0); } }} className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left transition-all" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f5ebe0', color: '#5a4030' }}>
                   <span className="text-sm">{t.icon}</span>
-                  <span className="text-[11px] font-bold">{t.label}</span>
+                  <span className="text-[11px] font-bold flex-1">{t.label}</span>
+                  <span className="text-sm opacity-60">{t.id === 'entrega' ? '›' : '✓'}</span>
                 </button>
               ))}
             </div>
@@ -824,9 +834,15 @@ function CartDrawer(props: any) {
         )}
 
         {step === 2 && !mesa && (
-          <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
+          <div ref={addrRef} className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
             <button onClick={() => setStep(1)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
             <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Endereço de entrega</p>
+
+            {addrWarn && !(addressText && !props.isPickupLabel(addressText)) && (
+              <p className="text-[10px] font-bold mb-2 px-2 py-1.5 rounded-lg" style={{ color: '#9a3412', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)' }}>
+                Falta o endereço: escolha cidade e bairro, informe rua e número e salve.
+              </p>
+            )}
 
             {Object.keys(deliveryZones).length === 0 ? (
               <p className="text-[11px] font-semibold py-2" style={{ color: '#b91c1c' }}>Nenhuma área de entrega disponível agora. Fale com a loja pelo WhatsApp.</p>
@@ -872,6 +888,7 @@ function CartDrawer(props: any) {
             <button onClick={() => {
               if (!city || !bairro || !street || !num) { showToast('Escolha cidade, bairro e informe rua e número', 'warning'); return; }
               setAddressText(`${street}, ${num}${comp ? ' - ' + comp : ''} - ${bairro}, ${city}`);
+              setAddrWarn(false);
               setStep(0);
             }} className="w-full rounded-lg py-2 font-bold text-white text-[11px] mt-2 transition-all active:scale-[0.99]" style={{ background: '#6b3a1f' }}>Salvar endereço</button>
           </div>
@@ -894,15 +911,17 @@ function CartDrawer(props: any) {
           {fee > 0 && <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Entrega</span><span style={{ color: '#5a4030' }}>{BRL(fee)}</span></div>}
           <div className="flex justify-between text-base font-bold pt-1" style={{ color: '#3a2515', borderTop: '1px solid #f0ebe5' }}><span>Total</span><span>{BRL(Math.max(0, cart.subtotal + fee))}</span></div>
         </div>
-        <button onClick={() => {
-          if (deliveryType === 'entrega' && (!addressText || props.isPickupLabel(addressText) || /RETIRADA|CONSUMO NO LOCAL|BALC[ÃA]O/i.test(addressText))) {
-            showToast('Defina o endereço da entrega primeiro', 'warning');
-            setStep(1);
-            return;
-          }
-          onCheckout();
-        }} className="w-full rounded-xl py-3 font-bold text-white text-xs mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {BRL(Math.max(0, cart.subtotal + fee))}</button>
-        <button onClick={onClose} className="w-full text-center text-[10px] mt-2" style={{ color: '#b8906a' }}>Continuar comprando</button>
+        <div className="sticky bottom-0 pt-3 pb-1 -mx-1 px-1" style={{ background: 'linear-gradient(to top, #ffffff 72%, rgba(255,255,255,0))' }}>
+          <button onClick={() => {
+            if (deliveryType === 'entrega' && (!addressText || props.isPickupLabel(addressText) || /RETIRADA|CONSUMO NO LOCAL|BALC[ÃA]O/i.test(addressText))) {
+              setAddrWarn(true);
+              setStep(2);
+              return;
+            }
+            onCheckout();
+          }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {BRL(Math.max(0, cart.subtotal + fee))}</button>
+          <button onClick={onClose} className="w-full text-center text-[10px] mt-2" style={{ color: '#b8906a' }}>Continuar comprando</button>
+        </div>
       </div>
     </div>
   );
