@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw } from 'lucide-react';
-import { BRL, showToast } from '@/lib/utils';
+import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw, Search, CalendarX } from 'lucide-react';
+import { BRL, showToast, norm } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { PageLoading } from '@/components/PageLoading';
 
@@ -28,6 +28,12 @@ export default function NotasPage() {
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState('');
   const [filter, setFilter] = useState<'all' | 'issued' | 'cancelled' | 'error'>('all');
+  // Mês selecionado (YYYY-MM). '' = todos os meses.
+  const [month, setMonth] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [search, setSearch] = useState('');
   // Janela propria: prompt()/alert() do sistema travavam o teclado no app portatil.
   const [cancelDialog, setCancelDialog] = useState<any | null>(null);
   const [cancelMotivo, setCancelMotivo] = useState('');
@@ -41,10 +47,25 @@ export default function NotasPage() {
   };
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
 
-  const notas = useMemo(
-    () => orders.filter((o) => o.nfeStatus && (filter === 'all' || o.nfeStatus === filter)),
-    [orders, filter]
+  const notasDoMes = useMemo(
+    () => orders.filter((o) => {
+      if (!o.nfeStatus) return false;
+      if (!month) return true;
+      const d = new Date(o.nfeIssuedAt || o.createdAt);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === month;
+    }),
+    [orders, month]
   );
+
+  const notas = useMemo(() => {
+    const q = norm(search.trim());
+    return notasDoMes.filter((o) => {
+      if (filter !== 'all' && o.nfeStatus !== filter) return false;
+      if (!q) return true;
+      return [o.customerName, o.number, o.nfeNumber, o.nfeKey, o.nfeProtocol, o.type]
+        .some((v) => norm(String(v ?? '')).includes(q));
+    });
+  }, [notasDoMes, filter, search]);
 
   const groups = useMemo(() => {
     const map = new Map<string, any[]>();
@@ -70,13 +91,16 @@ export default function NotasPage() {
       });
   }, [notas]);
 
-  const allNotas = useMemo(() => orders.filter((o) => o.nfeStatus), [orders]);
-  const stats = {
-    emitidas: allNotas.filter((o) => o.nfeStatus === 'issued').length,
-    canceladas: allNotas.filter((o) => o.nfeStatus === 'cancelled').length,
-    erros: allNotas.filter((o) => o.nfeStatus === 'error').length,
-    valor: allNotas.filter((o) => o.nfeStatus === 'issued').reduce((s, o) => s + Number(o.total || 0), 0),
-  };
+  const stats = useMemo(() => ({
+    emitidas: notasDoMes.filter((o) => o.nfeStatus === 'issued').length,
+    canceladas: notasDoMes.filter((o) => o.nfeStatus === 'cancelled').length,
+    erros: notasDoMes.filter((o) => o.nfeStatus === 'error').length,
+    valor: notasDoMes.filter((o) => o.nfeStatus === 'issued').reduce((s, o) => s + Number(o.total || 0), 0),
+  }), [notasDoMes]);
+
+  const monthLabel = month
+    ? new Date(month + '-01T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+    : 'todos os meses';
 
   const copyKey = (k: string) => {
     navigator.clipboard?.writeText(k);
@@ -116,10 +140,10 @@ export default function NotasPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
         {[
-          { label: 'Emitidas', value: stats.emitidas, icon: <CheckCircle2 size={11} />, color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
-          { label: 'Canceladas', value: stats.canceladas, icon: <XCircle size={11} />, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
-          { label: 'Com Erro', value: stats.erros, icon: <AlertTriangle size={11} />, color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
-          { label: 'Valor Emitido', value: BRL(stats.valor), icon: <Wallet size={11} />, color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
+          { label: 'Emitidas', sub: monthLabel, value: stats.emitidas, icon: <CheckCircle2 size={11} />, color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
+          { label: 'Canceladas', sub: monthLabel, value: stats.canceladas, icon: <XCircle size={11} />, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
+          { label: 'Com Erro', sub: monthLabel, value: stats.erros, icon: <AlertTriangle size={11} />, color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
+          { label: 'Total emitido', sub: monthLabel, value: BRL(stats.valor), icon: <Wallet size={11} />, color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
         ].map((s) => (
           <div key={s.label} className="rounded-xl p-3" style={{ background: s.bg, border: `1px solid ${s.color}15` }}>
             <div className="flex items-center gap-1.5 mb-1">
@@ -127,18 +151,51 @@ export default function NotasPage() {
               <span className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: s.color + '99' }}>{s.label}</span>
             </div>
             <p className="text-lg font-black" style={{ color: s.color }}>{s.value}</p>
+            <p className="text-[9px] capitalize mt-0.5" style={{ color: '#6b7280' }}>{s.sub}</p>
           </div>
         ))}
       </div>
 
       {/* Filtros */}
-      <div className="flex gap-2 mb-5 flex-wrap">
-        {([['all', 'Todas'], ['issued', 'Emitidas'], ['cancelled', 'Canceladas'], ['error', 'Erros']] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setFilter(k)} className="px-3.5 py-1.5 rounded-lg text-[11px] font-bold transition-all"
-            style={filter === k ? { background: 'rgba(225,29,72,0.18)', color: '#f0e8e0', border: '1px solid rgba(225,29,72,0.35)' } : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px solid rgba(255,255,255,0.06)' }}>
-            {l}
-          </button>
-        ))}
+      <div className="rounded-xl p-3 mb-5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#6b7280' }} />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por cliente, pedido, NFC-e, chave…"
+              className="w-full rounded-lg pl-8 pr-8 py-2 text-[12px] outline-none"
+              style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
+            {search && (
+              <button onClick={() => setSearch('')} title="Limpar busca" className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center" style={{ color: '#8a7a6a' }}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Filtrar por mês"
+              className="rounded-lg px-2.5 py-2 text-[12px] font-bold outline-none"
+              style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0', colorScheme: 'dark' }} />
+            {month ? (
+              <button onClick={() => setMonth('')} title="Ver todos os meses" className="px-2.5 py-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1" style={{ background: 'rgba(255,255,255,0.05)', color: '#8a7a6a', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <CalendarX size={12} /> Todos
+              </button>
+            ) : (
+              <button onClick={() => { const d = new Date(); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }} title="Ver o mês atual" className="px-2.5 py-2 rounded-lg text-[11px] font-bold inline-flex items-center gap-1" style={{ background: 'rgba(255,255,255,0.05)', color: '#8a7a6a', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <CalendarDays size={12} /> Mês atual
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-2 mt-2.5 flex-wrap">
+          {([['all', 'Todas'], ['issued', 'Emitidas'], ['cancelled', 'Canceladas'], ['error', 'Erros']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setFilter(k)} className="px-3.5 py-1.5 rounded-lg text-[11px] font-bold transition-all"
+              style={filter === k ? { background: 'rgba(225,29,72,0.18)', color: '#f0e8e0', border: '1px solid rgba(225,29,72,0.35)' } : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px solid rgba(255,255,255,0.06)' }}>
+              {l}
+            </button>
+          ))}
+          <span className="ml-auto self-center text-[10px] font-bold" style={{ color: '#6b7280' }}>
+            {notas.length} nota(s) · {BRL(notas.filter((o) => o.nfeStatus === 'issued').reduce((s, o) => s + Number(o.total || 0), 0))} emitido(s)
+          </span>
+        </div>
       </div>
 
       {loading && <p className="text-sm text-gray-500 py-8 text-center">Carregando emissões…</p>}
@@ -146,8 +203,21 @@ export default function NotasPage() {
       {!loading && groups.length === 0 && (
         <div className="rounded-xl p-8 text-center" style={{ background: 'rgba(255,255,255,0.03)', border: '1px dashed rgba(255,255,255,0.1)' }}>
           <CalendarDays size={28} className="mx-auto mb-2" style={{ color: '#4b5563' }} />
-          <p className="text-sm font-bold text-gray-400">Nenhuma nota por aqui ainda</p>
-          <p className="text-[11px] text-gray-600 mt-1">As notas são emitidas na tela de Pedidos, no botão da NFC-e do pedido.</p>
+          {search || filter !== 'all' || !month ? (
+            <>
+              <p className="text-sm font-bold text-gray-400">Nenhuma nota com esses filtros</p>
+              <p className="text-[11px] text-gray-600 mt-1">Tente outro termo de busca, outro mês ou outra situação.</p>
+              <button onClick={() => { setSearch(''); setFilter('all'); const d = new Date(); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }}
+                className="mt-3 px-3 py-1.5 rounded-lg text-[11px] font-bold" style={{ background: 'rgba(225,29,72,0.15)', color: '#fb7185', border: '1px solid rgba(225,29,72,0.3)' }}>
+                Limpar filtros
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-bold text-gray-400">Nenhuma nota por aqui ainda</p>
+              <p className="text-[11px] text-gray-600 mt-1">As notas são emitidas na tela de Pedidos, no botão da NFC-e do pedido.</p>
+            </>
+          )}
         </div>
       )}
 
