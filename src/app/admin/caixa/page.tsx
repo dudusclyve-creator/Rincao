@@ -303,7 +303,7 @@ export default function Caixa() {
   const [data, setData] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [op, setOp] = useState('');
-  const [initial, setInitial] = useState(100);
+  const [initial, setInitial] = useState('');
   const [movType, setMovType] = useState('sangria');
   const [movMethod, setMovMethod] = useState('dinheiro');
   const [movAmount, setMovAmount] = useState(0);
@@ -571,7 +571,9 @@ export default function Caixa() {
 
   const openCash = async () => {
     if (!op.trim()) return;
-    await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'open', operator: op.trim(), initial }) });
+    const initialValue = Math.max(0, Number(String(initial).replace(',', '.')) || 0);
+    await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'open', operator: op.trim(), initial: initialValue }) });
+    setInitial('');
     playCashSound();
     load();
   };
@@ -660,7 +662,7 @@ export default function Caixa() {
                 <label className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1 block">Valor inicial (troco)</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-bold">R$</span>
-                  <input type="number" value={initial} onChange={(e) => setInitial(Number(e.target.value))}
+                  <input type="number" min="0" step="0.01" placeholder="0,00" value={initial} onChange={(e) => setInitial(e.target.value)}
                     className="w-full pl-10 pr-3 py-2.5 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
                     style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
                 </div>
