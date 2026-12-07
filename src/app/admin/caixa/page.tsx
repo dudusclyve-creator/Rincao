@@ -5,7 +5,7 @@ import {
   DollarSign, Lock, Unlock, ArrowDownCircle, ArrowUpCircle, History,
   Smartphone, Banknote, CreditCard, AlertTriangle, CheckCircle2, X,
   TrendingUp, TrendingDown, Wallet, Receipt, ChevronDown, ChevronUp,
-  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight, RefreshCw, Archive, Printer, Bike
+  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight, RefreshCw, Archive, Printer, Bike, HandCoins
 } from 'lucide-react';
 
 const PAYMENT_METHODS = [
@@ -18,6 +18,13 @@ const PAYMENT_METHODS = [
 const MOVEMENT_TYPES = [
   { id: 'sangria', label: 'Sangria', icon: Minus, color: '#ef4444', desc: 'Retirada de dinheiro do caixa' },
   { id: 'suprimento', label: 'Suprimento', icon: Plus, color: '#22c55e', desc: 'Adição de dinheiro ao caixa' },
+  { id: 'troco', label: 'Troco', icon: HandCoins, color: '#f59e0b', desc: 'Troco devolvido ao cliente' },
+];
+
+// Movimentações manuais só fazem sentido em dinheiro ou PIX.
+const MOVEMENT_METHODS = [
+  { id: 'dinheiro', label: 'Dinheiro', icon: Banknote, color: '#f59e0b' },
+  { id: 'pix', label: 'PIX', icon: Smartphone, color: '#22c55e' },
 ];
 
 // Separa o pagamento de uma movimentacao em partes por forma de pagamento.
@@ -60,6 +67,36 @@ function extraMethods(byMethod: Record<string, number>) {
   return Object.entries(byMethod).filter(([k]) => !PAYMENT_METHODS.some((p) => p.id === k));
 }
 
+// Parte em dinheiro de uma movimentação. Vendas divididas usam "pix:20,dinheiro:30".
+function cashPortion(m: any): number {
+  return methodParts(m)
+    .filter((p) => p.method === 'dinheiro')
+    .reduce((s, p) => s + Number(p.amount || 0), 0);
+}
+
+// Totais do caixa:
+// - gaveta: só o que é dinheiro (é o que o operador conta no fechamento)
+// - total: todas as formas de pagamento (referência)
+function registerTotals(movs: any[], initial: number) {
+  let vendas = 0, entradas = 0, saidas = 0, taxas = 0;
+  let cashVendas = 0, cashEntradas = 0, cashSaidas = 0;
+  for (const m of movs) {
+    const amount = Number(m.amount || 0);
+    const cash = cashPortion(m);
+    if (m.kind === 'venda') { vendas += amount; cashVendas += cash; }
+    else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashEntradas += cash; }
+    else if (m.kind === 'sangria' || m.kind === 'saida' || m.kind === 'troco') { saidas += amount; cashSaidas += cash; }
+    else if (m.kind === 'taxa') { taxas += amount; }
+  }
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return {
+    vendas: round(vendas), entradas: round(entradas), saidas: round(saidas), taxas: round(taxas),
+    cashVendas: round(cashVendas), cashEntradas: round(cashEntradas), cashSaidas: round(cashSaidas),
+    total: round(initial + entradas + vendas - saidas - taxas),
+    gaveta: round(initial + cashVendas + cashEntradas - cashSaidas),
+  };
+}
+
 function statusMeta(status: string) {
   if (!status) return null;
   if (status === 'concluido') return { label: 'concluído', color: '#22c55e' };
@@ -90,9 +127,9 @@ function StatCard({ icon: Icon, label, value, color, sub }: { icon: any; label: 
 
 function MovementItem({ m }: { m: any }) {
   const isVenda = m.kind === 'venda';
-  const isSaida = ['sangria', 'saida', 'taxa'].includes(m.kind);
+  const isSaida = ['sangria', 'saida', 'taxa', 'troco'].includes(m.kind);
   const color = isVenda ? '#22c55e' : isSaida ? '#ef4444' : '#3b82f6';
-  const Icon = isVenda ? TrendingUp : isSaida ? TrendingDown : ArrowDownCircle;
+  const Icon = m.kind === 'troco' ? HandCoins : isVenda ? TrendingUp : isSaida ? TrendingDown : ArrowDownCircle;
   const methodLabel = (() => {
     const raw = String(m.method || '');
     const known = PAYMENT_METHODS.find((p) => p.id === raw);
@@ -139,18 +176,12 @@ function CloseModal({ data, driverTotal, driverPending, openTables, onClose, onC
     return m;
   }, [data]);
 
-  const totals = useMemo(() => {
-    const vendas = data.open.movements.filter((m: any) => m.kind === 'venda').reduce((s: number, m: any) => s + m.amount, 0);
-    const entradas = data.open.movements.filter((m: any) => ['entrada', 'suprimento'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const saidas = data.open.movements.filter((m: any) => ['sangria', 'saida'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const taxas = data.open.movements.filter((m: any) => m.kind === 'taxa').reduce((s: number, m: any) => s + m.amount, 0);
-    const expected = data.open.initial + entradas + vendas - saidas - taxas;
-    return { vendas, entradas, saidas, taxas, expected };
-  }, [data]);
+  const totals = useMemo(() => registerTotals(data.open.movements, Number(data.open.initial || 0)), [data]);
 
-  const diff = informed - totals.expected;
-  const gaveta = data.open.initial + totals.entradas + (byMethod['dinheiro'] || 0) - totals.saidas + (tablePayment === 'dinheiro' ? openTables.total : 0);
-  const expectedWithTables = totals.expected + openTables.total;
+  const tableCash = tablePayment === 'dinheiro' ? openTables.total : 0;
+  const gavetaWithTables = totals.gaveta + tableCash;
+  const totalWithTables = totals.total + openTables.total;
+  const diff = informed - gavetaWithTables;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
@@ -170,18 +201,18 @@ function CloseModal({ data, driverTotal, driverPending, openTables, onClose, onC
             <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Resumo do caixa</p>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial</span><span className="text-white font-bold">{BRL(data.open.initial)}</span></div>
-              <div className="flex justify-between text-xs"><span className="text-gray-400">Vendas</span><span className="text-green-400 font-bold">+{BRL(totals.vendas)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-gray-400">Vendas (todas as formas)</span><span className="text-green-400 font-bold">+{BRL(totals.vendas)}</span></div>
               {totals.entradas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Suprimentos</span><span className="text-blue-400 font-bold">+{BRL(totals.entradas)}</span></div>}
-              {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
-              {(totals as any).taxas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas Mercado Pago</span><span className="text-red-400 font-bold">-{BRL((totals as any).taxas)}</span></div>}
+              {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias / trocos</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
+              {totals.taxas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas Mercado Pago</span><span className="text-red-400 font-bold">-{BRL(totals.taxas)}</span></div>}
               {openTables.count > 0 && (
                 <div className="flex justify-between text-xs"><span className="text-amber-400 font-bold">Mesas abertas (serão fechadas)</span><span className="text-amber-400 font-bold">+{BRL(openTables.total)}</span></div>
               )}
               <div className="flex justify-between text-xs pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                <span className="text-gray-300 font-bold">Esperado</span><span className="text-white font-black">{BRL(expectedWithTables)}</span>
+                <span className="text-gray-400">Total geral (todas as formas)</span><span className="text-gray-300 font-bold">{BRL(totalWithTables)}</span>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-gray-400">Só dinheiro (gaveta)</span><span className="text-gray-400 font-bold">{BRL(gaveta)}</span>
+                <span className="text-gray-300 font-bold">Gaveta (dinheiro)</span><span className="text-white font-black">{BRL(gavetaWithTables)}</span>
               </div>
               {driverPending > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
             </div>
@@ -319,6 +350,8 @@ export default function Caixa() {
   // pedidos ainda não pagos e não concluídos: aparecem como "A Receber"
   const [showReceivable, setShowReceivable] = useState(false);
   const [payingDriver, setPayingDriver] = useState<{ id: string; name: string; total: number } | null>(null);
+  const [driverPayMethod, setDriverPayMethod] = useState('dinheiro');
+  const [driverPayReason, setDriverPayReason] = useState('');
   const [turnoOrderNumbers, setTurnoOrderNumbers] = useState<number[]>([]);
   const [dayDelivery, setDayDelivery] = useState<{ count: number; drivers: { label: string; count: number; fee: number }[] }>({ count: 0, drivers: [] });
   const [openTables, setOpenTables] = useState<{ count: number; total: number }>({ count: 0, total: 0 });
@@ -534,22 +567,12 @@ export default function Caixa() {
     ? driverDeliveries.filter((o) => o.driverId === detailDriver.id).sort((a, b) => a.number - b.number)
     : [];
 
-  const totals = (() => {
-    if (!data.open) return { vendas: 0, entradas: 0, saidas: 0, taxas: 0, expected: 0 };
-    const vendas = data.open.movements.filter((m: any) => m.kind === 'venda').reduce((s: number, m: any) => s + m.amount, 0);
-    const entradas = data.open.movements.filter((m: any) => ['entrada', 'suprimento'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const saidas = data.open.movements.filter((m: any) => ['sangria', 'saida'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const taxas = data.open.movements.filter((m: any) => m.kind === 'taxa').reduce((s: number, m: any) => s + m.amount, 0);
-    const expected = data.open.initial + entradas + vendas - saidas - taxas;
-    return { vendas, entradas, saidas, taxas, expected };
-  })();
+  const totals = registerTotals(data.open?.movements || [], Number(data.open?.initial || 0));
 
   const printClose = (h: any) => {
-    const vendas = h.movements.filter((m: any) => m.kind === 'venda').reduce((s: number, m: any) => s + m.amount, 0);
-    const entradas = h.movements.filter((m: any) => ['entrada', 'suprimento'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const saidas = h.movements.filter((m: any) => ['sangria', 'saida'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-    const taxas = h.movements.filter((m: any) => m.kind === 'taxa').reduce((s: number, m: any) => s + m.amount, 0);
-    const expected = (h.initial || 0) + entradas + vendas - saidas - taxas;
+    const t = registerTotals(h.movements || [], Number(h.initial || 0));
+    const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas, taxas = t.taxas;
+    const expected = t.gaveta;
     const informed = h.informed || expected;
     const byMethod: Record<string, number> = {};
     h.movements.filter((x: any) => x.kind === 'venda').forEach((x: any) => accumulateByMethod(byMethod, x));
@@ -558,7 +581,7 @@ export default function Caixa() {
       store: 'Rincão Lanches', operator: h.operator,
       openedAt: new Date(h.openedAt).toLocaleString('pt-BR'),
       closedAt: h.closedAt ? new Date(h.closedAt).toLocaleString('pt-BR') : '—',
-      initial: h.initial || 0, vendas, entradas, saidas, taxas, expected, informed, diff: informed - expected,
+      initial: h.initial || 0, vendas, entradas, saidas, taxas, expected, totalExpected: t.total, informed, diff: informed - expected,
       byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
       orderNumbers: (h as any).orderNumbers ?? turnoOrderNumbers,
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
@@ -580,6 +603,7 @@ export default function Caixa() {
 
   const addMovement = async () => {
     if (movAmount <= 0) return;
+    if (movType !== 'suprimento' && !movReason.trim()) { showToast('Informe o motivo da movimentação', 'error'); return; }
     const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: movType, method: movMethod, amount: movAmount, reason: movReason }) }).then((x) => x.json()).catch(() => null);
     if (r?.error) {
       showToast(r.error, 'error');
@@ -684,12 +708,10 @@ export default function Caixa() {
               <div className="space-y-2">
                 {data.history.map((h: any) => {
                   const isOpen = h.status === 'aberto';
-                  const vendas = h.movements.filter((m: any) => m.kind === 'venda').reduce((s: number, m: any) => s + m.amount, 0);
-                  const entradas = h.movements.filter((m: any) => ['entrada', 'suprimento'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-                  const saidas = h.movements.filter((m: any) => ['sangria', 'saida'].includes(m.kind)).reduce((s: number, m: any) => s + m.amount, 0);
-                  const taxas = h.movements.filter((m: any) => m.kind === 'taxa').reduce((s: number, m: any) => s + m.amount, 0);
-                  const expected = (h.initial || 0) + entradas + vendas - saidas - taxas;
-                  const informed = h.informed || expected;
+                  const t = registerTotals(h.movements || [], Number(h.initial || 0));
+                  const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas, taxas = t.taxas;
+                  const expected = t.gaveta;
+                  const informed = h.informed ?? expected;
                   const diff = informed - expected;
                   const isExpanded = historyOpen === h.id;
                   const byMethodH: Record<string, number> = {};
@@ -722,7 +744,7 @@ export default function Caixa() {
                               <p className="text-gray-500 font-bold">Suprimentos</p><p className="text-blue-400 font-black">{BRL(entradas)}</p>
                             </div>}
                             {saidas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Sangrias</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
+                              <p className="text-gray-500 font-bold">Sangrias / trocos</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
                             </div>}
                             {taxas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
                               <p className="text-gray-500 font-bold">Taxas MP</p><p className="text-red-400 font-black">{BRL(taxas)}</p>
@@ -748,7 +770,7 @@ export default function Caixa() {
                           {!isOpen && (
                             <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
                               <div className="flex items-center gap-2 text-[11px]">
-                                <span className="text-gray-400">Esperado: <span className="text-white font-bold">{BRL(expected)}</span></span>
+                                <span className="text-gray-400">Gaveta: <span className="text-white font-bold">{BRL(expected)}</span></span>
                                 <span className="text-gray-400">Informado: <span className="text-white font-bold">{BRL(informed)}</span></span>
                                 <span className={`font-bold ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diff >= 0 ? 'Sobra' : 'Falta'} {BRL(Math.abs(diff))}</span>
                               </div>
@@ -769,10 +791,10 @@ export default function Caixa() {
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-            <StatCard icon={Wallet} label="Saldo atual" value={BRL(totals.expected)} color="#22c55e" sub={`Inicial ${BRL(data.open.initial)}`} />
+            <StatCard icon={Wallet} label="Gaveta (dinheiro)" value={BRL(totals.gaveta)} color="#22c55e" sub={`Total ${BRL(totals.total)}`} />
             <StatCard icon={TrendingUp} label="Vendas" value={BRL(totals.vendas)} color="#3b82f6" />
             <StatCard icon={ArrowDownCircle} label="Suprimentos" value={BRL(totals.entradas)} color="#8b5cf6" sub={`${data.open.movements.filter((m: any) => m.kind === 'suprimento').length} registro(s)`} />
-            <StatCard icon={ArrowUpCircle} label="Sangrias" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => m.kind === 'sangria').length} registro(s)`} />
+            <StatCard icon={ArrowUpCircle} label="Sangrias / trocos" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => ['sangria', 'troco'].includes(m.kind)).length} registro(s)`} />
             {totals.taxas > 0 && (
               <StatCard icon={ArrowUpCircle} label="Taxas Mercado Pago" value={BRL(totals.taxas)} color="#f97316" sub={`${data.open.movements.filter((m: any) => m.kind === 'taxa').length} PIX`} />
             )}
@@ -881,8 +903,8 @@ export default function Caixa() {
                   );
                 })}
               </div>
-              <div className="grid grid-cols-4 gap-2 mb-4">
-                {PAYMENT_METHODS.map((p) => {
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                {MOVEMENT_METHODS.map((p) => {
                   const Icon = p.icon;
                   return (
                     <button key={p.id} onClick={() => setMovMethod(p.id)}
@@ -902,13 +924,13 @@ export default function Caixa() {
                     className="w-full pl-11 pr-4 py-4 rounded-xl text-lg font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
                     style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
                 </div>
-                <input value={movReason} onChange={(e) => setMovReason(e.target.value)} placeholder="Motivo"
+                <input value={movReason} onChange={(e) => setMovReason(e.target.value)} placeholder={movType === 'troco' ? 'Motivo (ex.: Troco pedido #123)' : 'Motivo'}
                   className="w-full px-4 py-4 rounded-xl text-base outline-none transition-all duration-200 focus:border-rose-500/50"
                   style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
-                <button disabled={movAmount <= 0} onClick={addMovement}
+                <button disabled={movAmount <= 0 || (movType !== 'suprimento' && !movReason.trim())} onClick={addMovement}
                   className="w-full py-4 rounded-xl text-base font-bold text-white pdv-btn-hover disabled:opacity-30"
-                  style={{ background: movType === 'sangria' ? 'linear-gradient(135deg, #ef4444, #dc2626)' : 'linear-gradient(135deg, #22c55e, #16a34a)' }}>
-                  {movType === 'sangria' ? 'Registrar sangria' : 'Registrar suprimento'}
+                  style={{ background: movType === 'suprimento' ? 'linear-gradient(135deg, #22c55e, #16a34a)' : movType === 'troco' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #ef4444, #dc2626)' }}>
+                  {movType === 'sangria' ? 'Registrar sangria' : movType === 'troco' ? 'Registrar troco' : 'Registrar suprimento'}
                 </button>
               </div>
             </div>
@@ -937,7 +959,7 @@ export default function Caixa() {
                 openedAt: new Date(data.open.openedAt).toLocaleString('pt-BR'),
                 closedAt: now.toLocaleString('pt-BR'),
                 initial: data.open.initial, vendas: totals.vendas, entradas: totals.entradas,
-                saidas: totals.saidas, taxas: totals.taxas, expected: totals.expected, informed: totals.expected, diff: 0,
+                saidas: totals.saidas, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
               });
@@ -1001,7 +1023,7 @@ export default function Caixa() {
                     <p className="text-[9px] font-bold mt-0.5" style={{ color: '#6b7280' }}>toque para ver as corridas ›</p>
                   </div>
                   {d.remaining > 0 ? (
-                    <button onClick={(e) => { e.stopPropagation(); setPayingDriver({ id: d.id, name: d.name, total: d.remaining }); }} className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
+                    <button onClick={(e) => { e.stopPropagation(); setPayingDriver({ id: d.id, name: d.name, total: d.remaining }); setDriverPayMethod('dinheiro'); setDriverPayReason(`Pagamento motoboy (${d.name})`); }} className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
                       Pagar
                     </button>
                   ) : (
@@ -1089,28 +1111,49 @@ export default function Caixa() {
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(239,68,68,0.15)' }}>
                 <Bike size={24} className="text-red-400" />
               </div>
-              <h3 className="font-black text-lg text-white">Habilitar sangria</h3>
-              <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>Pagar {payingDriver.name} — {BRL(payingDriver.total)}</p>
+              <h3 className="font-black text-lg text-white">Pagar motoboy</h3>
+              <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>{payingDriver.name} — {BRL(payingDriver.total)}</p>
             </div>
-            <div className="space-y-1.5 mb-5">
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)' }}>
-                <ArrowUpCircle size={14} style={{ color: '#ef4444' }} />
-                <span className="text-[11px] font-bold" style={{ color: '#ef4444' }}>Pagamento motoboy ({payingDriver.name})</span>
+            <div className="space-y-2.5 mb-5">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Como você pagou?</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {MOVEMENT_METHODS.map((p) => {
+                    const Icon = p.icon;
+                    return (
+                      <button key={p.id} onClick={() => setDriverPayMethod(p.id)}
+                        className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-[12px] font-bold transition-all"
+                        style={driverPayMethod === p.id
+                          ? { background: `${p.color}15`, color: p.color, border: `1px solid ${p.color}45` }
+                          : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <Icon size={14} />{p.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                <Banknote size={14} style={{ color: '#f59e0b' }} />
-                <span className="text-[11px] font-bold" style={{ color: '#f59e0b' }}>Sangria de {BRL(payingDriver.total)} em dinheiro</span>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Motivo</p>
+                <input value={driverPayReason} onChange={(e) => setDriverPayReason(e.target.value)} placeholder="Motivo da sangria"
+                  className="w-full px-3 py-2.5 rounded-xl text-[12px] outline-none"
+                  style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: driverPayMethod === 'dinheiro' ? 'rgba(245,158,11,0.12)' : 'rgba(34,197,94,0.12)', border: `1px solid ${driverPayMethod === 'dinheiro' ? 'rgba(245,158,11,0.3)' : 'rgba(34,197,94,0.3)'}` }}>
+                <ArrowUpCircle size={14} style={{ color: driverPayMethod === 'dinheiro' ? '#f59e0b' : '#22c55e' }} />
+                <span className="text-[11px] font-bold" style={{ color: driverPayMethod === 'dinheiro' ? '#f59e0b' : '#22c55e' }}>
+                  Sangria de {BRL(payingDriver.total)} em {driverPayMethod === 'dinheiro' ? 'dinheiro (sai da gaveta)' : 'PIX (não mexe na gaveta)'}
+                </span>
               </div>
             </div>
             <div className="flex gap-2">
               <button onClick={() => setPayingDriver(null)} className="flex-1 rounded-xl py-3 text-[12px] font-bold transition-all hover:scale-[1.02]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Cancelar</button>
-              <button onClick={async () => {
-                const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: 'sangria', method: 'dinheiro', amount: payingDriver.total, reason: `Pagamento motoboy (${payingDriver.name})` }) }).then((x) => x.json()).catch(() => null);
+              <button disabled={!driverPayReason.trim()} onClick={async () => {
+                const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: 'sangria', method: driverPayMethod, amount: payingDriver.total, reason: driverPayReason.trim() }) }).then((x) => x.json()).catch(() => null);
                 if (r?.error) { showToast(r.error, 'error'); return; }
                 setPayingDriver(null);
                 setShowDriverModal(false);
                 load();
-              }} className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
+              }} className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95 disabled:opacity-30" style={{ background: '#ef4444' }}>
                 <span className="inline-flex items-center gap-1.5"><Check size={13} /> Confirmar</span>
               </button>
             </div>

@@ -428,6 +428,7 @@ export function receiptText(o: {
 export function cashReceiptText(o: {
   store: string; operator: string; openedAt: string; closedAt: string;
   initial: number; vendas: number; entradas: number; saidas: number; expected: number;
+  totalExpected?: number;
   taxas?: number;
   informed: number; diff: number; byMethod: Record<string, number>; width?: '58mm' | '80mm';
   driverTotal?: number;
@@ -472,13 +473,13 @@ export function cashReceiptText(o: {
     o.driverDay.forEach((d) => rowWrap(`    ${d.label}`, `${d.count}x ${BRL(d.fee)}`).forEach((l) => out.push(l)));
   }
   if (o.entradas > 0) rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
-  if (o.saidas > 0) rowWrap('Sangrias', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
+  if (o.saidas > 0) rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
   out.push(line);
-  rowWrap('ESPERADO', BRL(o.expected)).forEach((l) => out.push(l));
+  rowWrap('GAVETA (DINHEIRO)', BRL(o.expected)).forEach((l) => out.push(l));
+  if (o.totalExpected !== undefined) rowWrap('Total geral', BRL(o.totalExpected)).forEach((l) => out.push(l));
   rowWrap('INFORMADO', BRL(o.informed)).forEach((l) => out.push(l));
   rowWrap('DIFERENCA', (o.diff >= 0 ? '+' : '') + BRL(o.diff)).forEach((l) => out.push(l));
-  rowWrap('So dinheiro', BRL(o.initial + o.entradas + (o.byMethod['dinheiro'] || 0) - o.saidas)).forEach((l) => out.push(l));
   if (o.driverTotal && o.driverTotal > 0) {
     const pend = o.driverBreakdown && o.driverBreakdown.length > 0
       ? o.driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0)
