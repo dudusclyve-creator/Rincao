@@ -1,16 +1,16 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X } from 'lucide-react';
+import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw } from 'lucide-react';
 import { BRL, showToast } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { PageLoading } from '@/components/PageLoading';
 
-const STATUS: Record<string, { label: string; color: string; bg: string; icon: string }> = {
-  issued: { label: 'Emitida', color: '#22c55e', bg: 'rgba(34,197,94,0.12)', icon: '✅' },
-  cancelled: { label: 'Cancelada', color: '#ef4444', bg: 'rgba(239,68,68,0.12)', icon: '✖️' },
-  error: { label: 'Erro', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', icon: '⚠️' },
-  queued: { label: 'Na fila', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: '🕐' },
-  processing: { label: 'Processando', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: '⏳' },
+const STATUS: Record<string, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
+  issued: { label: 'Emitida', color: '#22c55e', bg: 'rgba(34,197,94,0.12)', icon: <CheckCircle2 size={10} /> },
+  cancelled: { label: 'Cancelada', color: '#ef4444', bg: 'rgba(239,68,68,0.12)', icon: <XCircle size={10} /> },
+  error: { label: 'Erro', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', icon: <AlertTriangle size={10} /> },
+  queued: { label: 'Na fila', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: <Clock size={10} /> },
+  processing: { label: 'Processando', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: <Hourglass size={10} /> },
 };
 
 const TIPO: Record<string, { label: string; color: string }> = {
@@ -110,16 +110,16 @@ export default function NotasPage() {
             <p className="text-[10px] text-gray-500">Emissões de NFC-e organizadas por data</p>
           </div>
         </div>
-        <button onClick={load} className="px-3 py-2 rounded-xl text-[11px] font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#c0b8c8' }}>🔄 Atualizar</button>
+        <button onClick={load} className="px-3 py-2 rounded-xl text-[11px] font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#c0b8c8' }}><span className="inline-flex items-center gap-1.5"><RefreshCw size={12} /> Atualizar</span></button>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
         {[
-          { label: 'Emitidas', value: stats.emitidas, icon: '✅', color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
-          { label: 'Canceladas', value: stats.canceladas, icon: '✖️', color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
-          { label: 'Com Erro', value: stats.erros, icon: '⚠️', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
-          { label: 'Valor Emitido', value: BRL(stats.valor), icon: '💰', color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
+          { label: 'Emitidas', value: stats.emitidas, icon: <CheckCircle2 size={11} />, color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
+          { label: 'Canceladas', value: stats.canceladas, icon: <XCircle size={11} />, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
+          { label: 'Com Erro', value: stats.erros, icon: <AlertTriangle size={11} />, color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
+          { label: 'Valor Emitido', value: BRL(stats.valor), icon: <Wallet size={11} />, color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
         ].map((s) => (
           <div key={s.label} className="rounded-xl p-3" style={{ background: s.bg, border: `1px solid ${s.color}15` }}>
             <div className="flex items-center gap-1.5 mb-1">
@@ -224,7 +224,7 @@ export default function NotasPage() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-4">
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(239,68,68,0.15)' }}>
-                <span className="text-2xl">❌</span>
+                <XCircle size={26} className="text-red-400" />
               </div>
               <h3 className="font-black text-lg text-white">Cancelar nota fiscal</h3>
               <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>NFC-e nº {cancelDialog.nfeNumber} · pedido #{cancelDialog.number}</p>

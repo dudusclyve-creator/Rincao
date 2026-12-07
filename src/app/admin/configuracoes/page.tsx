@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard } from 'lucide-react';
+import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 const DAYS = [
   { key: 'dom', label: 'Dom' }, { key: 'seg', label: 'Seg' }, { key: 'ter', label: 'Ter' },
@@ -252,9 +252,9 @@ export default function Config() {
             <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Status manual</label>
             <div className="flex gap-1">
               {[
-                { v: '', label: 'Automático', icon: '⏰' },
-                { v: 'true', label: 'Aberto', icon: '🟢' },
-                { v: 'false', label: 'Fechado', icon: '🔴' },
+                { v: '', label: 'Automático', icon: <Clock size={12} /> },
+                { v: 'true', label: 'Aberto', icon: <Power size={12} className="text-green-500" /> },
+                { v: 'false', label: 'Fechado', icon: <Power size={12} className="text-red-500" /> },
               ].map(({ v, label, icon }) => (
                 <button key={v} onClick={() => set('isOpenManual', v === '' ? null : v === 'true')}
                   className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-[10px] font-bold transition-all"
@@ -425,7 +425,7 @@ export default function Config() {
           <div className="rounded-lg px-3 py-2 text-[11px] font-semibold leading-snug" style={mpMsg.kind === 'ok'
             ? { background: 'rgba(16,185,129,0.12)', color: '#34d399' }
             : { background: 'rgba(239,68,68,0.12)', color: '#f87171' }}>
-            {mpMsg.kind === 'ok' ? '✅ ' : '⚠️ '}{mpMsg.text}
+            <span className="inline-flex items-center gap-1.5">{mpMsg.kind === 'ok' ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}{mpMsg.text}</span>
           </div>
         )}
         <p className="text-[9px] leading-snug text-gray-600">

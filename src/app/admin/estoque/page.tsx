@@ -103,9 +103,9 @@ export default function Estoque() {
       {/* Stats */}
       <div className="grid grid-cols-3 gap-3 mb-5">
         {[
-          { label: 'Total Itens', value: totalItems, icon: '📦', color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
-          { label: 'Estoque Baixo', value: lowStock, icon: '⚠️', color: lowStock > 0 ? '#ef4444' : '#22c55e', bg: lowStock > 0 ? 'rgba(239,68,68,0.08)' : 'rgba(34,197,94,0.08)' },
-          { label: 'Unidades Total', value: totalUnits, icon: '📊', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
+          { label: 'Total Itens', value: totalItems, icon: <Package size={11} />, color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
+          { label: 'Estoque Baixo', value: lowStock, icon: <AlertTriangle size={11} />, color: lowStock > 0 ? '#ef4444' : '#22c55e', bg: lowStock > 0 ? 'rgba(239,68,68,0.08)' : 'rgba(34,197,94,0.08)' },
+          { label: 'Unidades Total', value: totalUnits, icon: <BarChart3 size={11} />, color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
         ].map((s, i) => (
           <div key={s.label} className="rounded-xl p-3" style={{ background: s.bg, border: `1px solid ${s.color}15`, animation: `slideUp 0.4s ease ${i * 60}ms both` }}>
             <div className="flex items-center gap-1.5 mb-1">

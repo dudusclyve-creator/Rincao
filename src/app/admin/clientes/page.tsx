@@ -1,14 +1,14 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
-import { Users, Phone, MapPin, TrendingUp, Clock, ChevronDown, ChevronUp, X, Heart, Calendar } from 'lucide-react';
+import { Users, Phone, MapPin, TrendingUp, Clock, ChevronDown, ChevronUp, X, Heart, Calendar, Crown, Star, RefreshCw, UserPlus, Wallet, BarChart3, ReceiptText, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { BRL, formatPhone, waNumber } from '@/lib/utils';
 import { PageLoading } from '@/components/PageLoading';
 
-const TIER_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
-  vip: { label: 'VIP', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', icon: '👑' },
-  regular: { label: 'Regular', color: '#22c55e', bg: 'rgba(34,197,94,0.12)', icon: '⭐' },
-  recorrente: { label: 'Recorrente', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: '🔄' },
-  novo: { label: 'Novo', color: '#6b7280', bg: 'rgba(107,114,128,0.12)', icon: '🆕' },
+const TIER_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
+  vip: { label: 'VIP', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', icon: <Crown size={11} /> },
+  regular: { label: 'Regular', color: '#22c55e', bg: 'rgba(34,197,94,0.12)', icon: <Star size={11} /> },
+  recorrente: { label: 'Recorrente', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: <RefreshCw size={11} /> },
+  novo: { label: 'Novo', color: '#6b7280', bg: 'rgba(107,114,128,0.12)', icon: <UserPlus size={11} /> },
 };
 
 const PAYMENT_LABELS: Record<string, string> = { pix: 'PIX', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' };
@@ -126,10 +126,10 @@ export default function Clientes() {
       {stats && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
           {[
-            { label: 'Total Clientes', value: stats.totalClients, icon: '👥', color: '#e11d48' },
-            { label: 'Faturamento', value: BRL(stats.totalRevenue), icon: '💰', color: '#22c55e' },
-            { label: 'Ticket Médio', value: BRL(stats.avgTicket), icon: '📊', color: '#f59e0b' },
-            { label: 'Clientes VIP', value: stats.vipCount, icon: '👑', color: '#8b5cf6' },
+            { label: 'Total Clientes', value: stats.totalClients, icon: <Users size={12} />, color: '#e11d48' },
+            { label: 'Faturamento', value: BRL(stats.totalRevenue), icon: <Wallet size={12} />, color: '#22c55e' },
+            { label: 'Ticket Médio', value: BRL(stats.avgTicket), icon: <BarChart3 size={12} />, color: '#f59e0b' },
+            { label: 'Clientes VIP', value: stats.vipCount, icon: <Crown size={12} />, color: '#8b5cf6' },
           ].map((s, i) => (
             <div key={s.label} className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', animation: `slideUp 0.4s ease ${i * 60}ms both` }}>
               <div className="flex items-center gap-2 mb-1.5">
@@ -175,7 +175,7 @@ export default function Clientes() {
               ? { background: t.key === 'all' ? 'rgba(225,29,72,0.15)' : (TIER_CONFIG[t.key]?.bg || 'rgba(255,255,255,0.06)'), color: t.key === 'all' ? '#e11d48' : (TIER_CONFIG[t.key]?.color || '#fff'), border: `1px solid ${t.key === 'all' ? 'rgba(225,29,72,0.3)' : (TIER_CONFIG[t.key]?.color || '#666') + '33'}` }
               : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px solid transparent' }
             }>
-            {TIER_CONFIG[t.key]?.icon && `${TIER_CONFIG[t.key].icon} `}{t.label} ({t.count})
+            {TIER_CONFIG[t.key]?.icon && <span className="inline-flex align-middle mr-1">{TIER_CONFIG[t.key].icon}</span>}{t.label} ({t.count})
           </button>
         ))}
       </div>
@@ -270,10 +270,10 @@ export default function Clientes() {
                   {/* Stats Row */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-3">
                     {[
-                      { label: 'Total Gasto', value: BRL(c.totalSpent), color: '#22c55e', icon: '💰', gradient: 'rgba(34,197,94,0.08)' },
-                      { label: 'Ticket Médio', value: BRL(c.ticketMedio), color: '#f59e0b', icon: '📊', gradient: 'rgba(245,158,11,0.08)' },
-                      { label: 'Desde', value: c.createdAt ? new Date(c.createdAt).toLocaleDateString('pt-BR') : '—', color: '#3b82f6', icon: '📅', gradient: 'rgba(59,130,246,0.08)' },
-                      { label: 'Último Pedido', value: c.lastOrder ? new Date(c.lastOrder).toLocaleDateString('pt-BR') : '—', color: '#a855f7', icon: '🕐', gradient: 'rgba(168,85,247,0.08)' },
+                      { label: 'Total Gasto', value: BRL(c.totalSpent), color: '#22c55e', icon: <Wallet size={11} />, gradient: 'rgba(34,197,94,0.08)' },
+                      { label: 'Ticket Médio', value: BRL(c.ticketMedio), color: '#f59e0b', icon: <BarChart3 size={11} />, gradient: 'rgba(245,158,11,0.08)' },
+                      { label: 'Desde', value: c.createdAt ? new Date(c.createdAt).toLocaleDateString('pt-BR') : '—', color: '#3b82f6', icon: <Calendar size={11} />, gradient: 'rgba(59,130,246,0.08)' },
+                      { label: 'Último Pedido', value: c.lastOrder ? new Date(c.lastOrder).toLocaleDateString('pt-BR') : '—', color: '#a855f7', icon: <Clock size={11} />, gradient: 'rgba(168,85,247,0.08)' },
                     ].map((s, i) => (
                       <div key={s.label} className="rounded-xl p-3" style={{ background: s.gradient, border: `1px solid ${s.color}15`, animation: `slideUp 0.3s ease ${i * 50}ms both` }}>
                         <div className="flex items-center gap-1.5 mb-1.5">
@@ -298,7 +298,7 @@ export default function Clientes() {
                     </div>
                     <div className="rounded-xl p-3 flex items-start gap-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
                       <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(245,158,11,0.12)' }}>
-                        <span className="text-sm">🧾</span>
+                        <ReceiptText size={14} className="text-amber-400" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[9px] font-semibold uppercase tracking-wider text-amber-400/60 mb-0.5">CPF / CNPJ (nota fiscal)</p>
@@ -322,7 +322,9 @@ export default function Clientes() {
                           <p className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: c.daysSinceLast !== null && c.daysSinceLast > c.avgDaysBetween * 1.5 ? 'rgba(239,68,68,0.6)' : 'rgba(34,197,94,0.6)' }}>Frequência</p>
                           <p className="text-[11px] text-gray-300">A cada {c.avgDaysBetween} dia(s)</p>
                           <p className="text-[10px] mt-0.5" style={{ color: c.daysSinceLast !== null && c.daysSinceLast > c.avgDaysBetween * 1.5 ? '#ef4444' : '#22c55e' }}>
-                            {c.daysSinceLast !== null && c.daysSinceLast > c.avgDaysBetween * 1.5 ? `⚠️ Ausente há ${c.daysSinceLast} dias` : `✅ Ativo · último há ${c.daysSinceLast} dia(s)`}
+                            {c.daysSinceLast !== null && c.daysSinceLast > c.avgDaysBetween * 1.5
+                              ? <span className="inline-flex items-center gap-1"><AlertTriangle size={10} /> Ausente há {c.daysSinceLast} dias</span>
+                              : <span className="inline-flex items-center gap-1"><CheckCircle2 size={10} /> Ativo · último há {c.daysSinceLast} dia(s)</span>}
                           </p>
                         </div>
                       </div>

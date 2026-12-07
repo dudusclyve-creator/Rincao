@@ -29,10 +29,10 @@ const STATUS_MAP: Record<string, { label: string; color: string; bg: string }> =
 };
 
 const PAYMENT_INFO: Record<string, { label: string; icon: any; color: string; carries: string }> = {
-  pix: { label: 'PIX', icon: Smartphone, color: '#22c55e', carries: '📱 App PIX' },
-  dinheiro: { label: 'Dinheiro', icon: Banknote, color: '#f59e0b', carries: '💵 Dinheiro' },
-  debito: { label: 'Débito', icon: CreditCard, color: '#3b82f6', carries: '💳 Maquininha' },
-  credito: { label: 'Crédito', icon: CreditCard, color: '#8b5cf6', carries: '💳 Maquininha' },
+  pix: { label: 'PIX', icon: Smartphone, color: '#22c55e', carries: 'App PIX' },
+  dinheiro: { label: 'Dinheiro', icon: Banknote, color: '#f59e0b', carries: 'Dinheiro' },
+  debito: { label: 'Débito', icon: CreditCard, color: '#3b82f6', carries: 'Maquininha' },
+  credito: { label: 'Crédito', icon: CreditCard, color: '#8b5cf6', carries: 'Maquininha' },
 };
 
 function getPaymentDisplay(payment: string) {
@@ -45,9 +45,9 @@ function getPaymentDisplay(payment: string) {
     const hasPix = methods.includes('pix');
     const labels: string[] = [];
     const carries: string[] = [];
-    if (hasDinheiro) { labels.push('Dinheiro'); carries.push('💵 Dinheiro'); }
-    if (hasCard) { labels.push('Maquininha'); carries.push('💳 Maquininha'); }
-    if (hasPix) { labels.push('PIX'); carries.push('📱 PIX'); }
+    if (hasDinheiro) { labels.push('Dinheiro'); carries.push('Dinheiro'); }
+    if (hasCard) { labels.push('Maquininha'); carries.push('Maquininha'); }
+    if (hasPix) { labels.push('PIX'); carries.push('PIX'); }
     return { label: labels.join(' + ') || payment, icon: hasCard ? CreditCard : Banknote, color: '#f59e0b', carries: carries.join(' + ') };
   }
   return PAYMENT_INFO[payment] || PAYMENT_INFO.pix;

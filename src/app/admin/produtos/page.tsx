@@ -4,7 +4,7 @@ import { BRL, playDropSound, showToast } from '@/lib/utils';
 import {
   ChevronDown, ChevronRight, Plus, Trash2, Pencil,
   Copy, Eye, EyeOff, ChevronUp, Package, Star, Flame, X, Check,
-  GripVertical,
+  GripVertical, Sparkles,
 } from 'lucide-react';
 import { PageLoading } from '@/components/PageLoading';
 
@@ -363,7 +363,7 @@ export default function CardapioAdmin() {
             {['featured', 'bestSeller', 'newArrival', 'available'].map((k) => (
               <label key={k} className="flex items-center gap-1 cursor-pointer">
                 <input type="checkbox" className="accent-rose-500 scale-90" checked={k === 'available' ? (np.available ?? true) : !!np[k as keyof typeof np]} onChange={(e) => setNp({ ...np, [k]: e.target.checked })} />
-                <span className="text-[10px] text-gray-500">{k === 'featured' ? '⭐ Destaque' : k === 'bestSeller' ? '🔥 Popular' : k === 'newArrival' ? '✨ Novidade' : '👁 Ativo'}</span>
+                <span className="text-[10px] text-gray-500 inline-flex items-center gap-1">{k === 'featured' ? <><Star size={10} /> Destaque</> : k === 'bestSeller' ? <><Flame size={10} /> Popular</> : k === 'newArrival' ? <><Sparkles size={10} /> Novidade</> : <><Eye size={10} /> Ativo</>}</span>
               </label>
             ))}
           </div>
@@ -558,7 +558,7 @@ export default function CardapioAdmin() {
                               {['featured', 'bestSeller', 'newArrival', 'available'].map((k) => (
                                 <label key={k} className="flex items-center gap-1 cursor-pointer">
                                   <input type="checkbox" className="accent-rose-500 scale-90" checked={k === 'available' ? (productEditForm.available ?? true) : !!productEditForm[k as keyof typeof productEditForm]} onChange={(e) => setProductEditForm({ ...productEditForm, [k]: e.target.checked })} />
-                                  <span className="text-[10px] text-gray-500">{k === 'featured' ? '⭐ Destaque' : k === 'bestSeller' ? '🔥 Popular' : k === 'newArrival' ? '✨ Novidade' : '👁 Ativo'}</span>
+                                  <span className="text-[10px] text-gray-500 inline-flex items-center gap-1">{k === 'featured' ? <><Star size={10} /> Destaque</> : k === 'bestSeller' ? <><Flame size={10} /> Popular</> : k === 'newArrival' ? <><Sparkles size={10} /> Novidade</> : <><Eye size={10} /> Ativo</>}</span>
                                 </label>
                               ))}
                               <div className="flex-1" />

@@ -5,7 +5,7 @@ import {
   DollarSign, Lock, Unlock, ArrowDownCircle, ArrowUpCircle, History,
   Smartphone, Banknote, CreditCard, AlertTriangle, CheckCircle2, X,
   TrendingUp, TrendingDown, Wallet, Receipt, ChevronDown, ChevronUp,
-  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight
+  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight, RefreshCw, Archive, Printer, Bike
 } from 'lucide-react';
 
 const PAYMENT_METHODS = [
@@ -189,7 +189,7 @@ function CloseModal({ data, driverTotal, driverPending, openTables, onClose, onC
 
           {openTables.count > 0 && (
             <div className="rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}>
-              <p className="text-[10px] uppercase tracking-wider font-bold text-amber-400 mb-2">⚠️ {openTables.count} mesa(s) ainda aberta(s)</p>
+              <p className="text-[10px] uppercase tracking-wider font-bold text-amber-400 mb-2 flex items-center gap-1"><AlertTriangle size={11} /> {openTables.count} mesa(s) ainda aberta(s)</p>
               <p className="text-[11px] text-gray-400 mb-2">Todas as mesas serão fechadas automaticamente. Qual pagamento das contas de mesa?</p>
               <div className="grid grid-cols-2 gap-1.5">
                 {PAYMENT_METHODS.map((p) => {
@@ -262,7 +262,7 @@ function CloseModal({ data, driverTotal, driverPending, openTables, onClose, onC
             <button disabled={informed <= 0} onClick={() => onEndTurno(informed, tablePayment)}
               className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
               style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', boxShadow: '0 4px 20px rgba(245,158,11,0.3)' }}>
-              🔄 Encerrar turno
+              <span className="inline-flex items-center justify-center gap-1.5"><RefreshCw size={13} /> Encerrar turno</span>
             </button>
           </div>
         </div>
@@ -280,7 +280,7 @@ function SuccessModal({ expected, informed, diff, driverPending, closedTables, o
         </div>
         <h3 className="text-base font-black text-white mb-1">{diff >= 0 ? 'Caixa fechado!' : 'Caixa fechado com diferença'}</h3>
         <p className="text-xs text-gray-400 mb-4">{diff >= 0 ? 'Sobra de caixa' : 'Falta no caixa'} de <span className={`font-black ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diff))}</span></p>
-        {closedTables ? <p className="text-[11px] text-amber-400 font-bold mb-3">🗂 {closedTables} mesa(s) fechada(s) automaticamente</p> : null}
+        {closedTables ? <p className="text-[11px] text-amber-400 font-bold mb-3 flex items-center gap-1"><Archive size={11} /> {closedTables} mesa(s) fechada(s) automaticamente</p> : null}
         <div className="space-y-1.5 mb-4">
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Esperado</span><span className="text-white font-bold">{BRL(expected)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Informado</span><span className="text-white font-bold">{BRL(informed)}</span></div>
@@ -290,7 +290,7 @@ function SuccessModal({ expected, informed, diff, driverPending, closedTables, o
           <button onClick={onPrint}
             className="flex-1 py-2.5 rounded-xl text-xs font-bold pdv-btn-hover"
             style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
-            🖨 Imprimir
+            <span className="inline-flex items-center justify-center gap-1.5"><Printer size={13} /> Imprimir</span>
           </button>
           <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)' }}>Fechar</button>
         </div>
@@ -753,7 +753,7 @@ export default function Caixa() {
                                 <span className={`font-bold ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diff >= 0 ? 'Sobra' : 'Falta'} {BRL(Math.abs(diff))}</span>
                               </div>
                               <button onClick={(e) => { e.stopPropagation(); printClose(h); }} className="px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                🖨 Imprimir
+                                <span className="inline-flex items-center gap-1"><Printer size={11} /> Imprimir</span>
                               </button>
                             </div>
                           )}
@@ -946,7 +946,7 @@ export default function Caixa() {
             }}
               className="flex-1 py-3 rounded-xl text-xs font-bold pdv-btn-hover"
               style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
-              🖨 Imprimir resumo
+              <span className="inline-flex items-center justify-center gap-1.5"><Printer size={13} /> Imprimir resumo</span>
             </button>
             <button onClick={() => setShowCloseModal(true)}
               className="flex-1 py-3 rounded-xl text-xs font-bold text-white pdv-btn-hover"
@@ -966,7 +966,7 @@ export default function Caixa() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-5">
               <div>
-                <h3 className="font-black text-base" style={{ color: '#f0e8e0' }}>🛵 Motoboys</h3>
+                <h3 className="font-black text-base flex items-center gap-2" style={{ color: '#f0e8e0' }}><Bike size={16} /> Motoboys</h3>
                 <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>Total a pagar: {BRL(driverTotal)}</p>
               </div>
               <button onClick={() => { setShowDriverModal(false); setDriverDetail(null); }} className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
@@ -1005,8 +1005,8 @@ export default function Caixa() {
                       Pagar
                     </button>
                   ) : (
-                    <div className="px-3 py-1.5 rounded-lg text-[10px] font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#22c55e' }}>
-                      ✅ Pago
+                    <div className="px-3 py-1.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1" style={{ background: 'rgba(34,197,94,0.15)', color: '#22c55e' }}>
+                      <Check size={11} /> Pago
                     </div>
                   )}
                 </div>
@@ -1087,18 +1087,18 @@ export default function Caixa() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-5">
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(239,68,68,0.15)' }}>
-                <span className="text-2xl">🛵</span>
+                <Bike size={24} className="text-red-400" />
               </div>
               <h3 className="font-black text-lg text-white">Habilitar sangria</h3>
               <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>Pagar {payingDriver.name} — {BRL(payingDriver.total)}</p>
             </div>
             <div className="space-y-1.5 mb-5">
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)' }}>
-                <span className="text-sm">💸</span>
+                <ArrowUpCircle size={14} style={{ color: '#ef4444' }} />
                 <span className="text-[11px] font-bold" style={{ color: '#ef4444' }}>Pagamento motoboy ({payingDriver.name})</span>
               </div>
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                <span className="text-sm">💵</span>
+                <Banknote size={14} style={{ color: '#f59e0b' }} />
                 <span className="text-[11px] font-bold" style={{ color: '#f59e0b' }}>Sangria de {BRL(payingDriver.total)} em dinheiro</span>
               </div>
             </div>
@@ -1111,7 +1111,7 @@ export default function Caixa() {
                 setShowDriverModal(false);
                 load();
               }} className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
-                ✅ Confirmar
+                <span className="inline-flex items-center gap-1.5"><Check size={13} /> Confirmar</span>
               </button>
             </div>
           </div>

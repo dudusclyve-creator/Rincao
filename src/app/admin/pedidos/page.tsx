@@ -3,17 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { ItemCard } from '@/components/ItemCard';
-import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2 } from 'lucide-react';
+import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
 import { MarkPaidModal } from '@/components/MarkPaidModal';
 import { PageLoading } from '@/components/PageLoading';
 import QRCode from 'qrcode';
 
-const COLUMNS = [
-  { id: 'novo', label: 'Novos', icon: '🔔', color: '#3b82f6', gradient: 'linear-gradient(135deg, rgba(59,130,246,0.2), rgba(59,130,246,0.08))', border: 'rgba(59,130,246,0.35)' },
-  { id: 'confirmado', label: 'Preparando', icon: '👨‍🍳', color: '#f59e0b', gradient: 'linear-gradient(135deg, rgba(251,146,60,0.2), rgba(251,146,60,0.08))', border: 'rgba(251,146,60,0.35)' },
-  { id: 'pronto', label: 'Pronto', icon: '✅', color: '#8b5cf6', gradient: 'linear-gradient(135deg, rgba(139,92,246,0.2), rgba(139,92,246,0.08))', border: 'rgba(139,92,246,0.35)' },
-  { id: 'despachado', label: 'Saiu pra entrega', icon: '🛵', color: '#22c55e', gradient: 'linear-gradient(135deg, rgba(74,222,128,0.2), rgba(74,222,128,0.08))', border: 'rgba(74,222,128,0.35)' },
+const COLUMNS: { id: string; label: string; icon: React.ReactNode; color: string; gradient: string; border: string }[] = [
+  { id: 'novo', label: 'Novos', icon: <Bell size={12} />, color: '#3b82f6', gradient: 'linear-gradient(135deg, rgba(59,130,246,0.2), rgba(59,130,246,0.08))', border: 'rgba(59,130,246,0.35)' },
+  { id: 'confirmado', label: 'Preparando', icon: <ChefHat size={12} />, color: '#f59e0b', gradient: 'linear-gradient(135deg, rgba(251,146,60,0.2), rgba(251,146,60,0.08))', border: 'rgba(251,146,60,0.35)' },
+  { id: 'pronto', label: 'Pronto', icon: <CheckCircle2 size={12} />, color: '#8b5cf6', gradient: 'linear-gradient(135deg, rgba(139,92,246,0.2), rgba(139,92,246,0.08))', border: 'rgba(139,92,246,0.35)' },
+  { id: 'despachado', label: 'Saiu pra entrega', icon: <Bike size={12} />, color: '#22c55e', gradient: 'linear-gradient(135deg, rgba(74,222,128,0.2), rgba(74,222,128,0.08))', border: 'rgba(74,222,128,0.35)' },
 ];
 
 const STATUS_MAP: Record<string, string> = {
@@ -21,11 +21,11 @@ const STATUS_MAP: Record<string, string> = {
   entrega: 'despachado', concluido: 'concluido', cancelado: 'cancelado',
 };
 
-const NEXT_STATUS: Record<string, { status: string; label: string; icon: string; color: string; deliveryOnly?: boolean }[]> = {
-  novo: [{ status: 'confirmado', label: 'Aceitar', icon: '✅', color: '#3b82f6' }],
-  confirmado: [{ status: 'pronto', label: 'Pronto', icon: '🔔', color: '#8b5cf6' }],
-  pronto: [{ status: 'entrega', label: 'Saiu pra entrega', icon: '🛵', color: '#22c55e' }],
-  despachado: [{ status: 'concluido', label: 'Concluir', icon: '✅', color: '#22c55e' }],
+const NEXT_STATUS: Record<string, { status: string; label: string; icon: React.ReactNode; color: string; deliveryOnly?: boolean }[]> = {
+  novo: [{ status: 'confirmado', label: 'Aceitar', icon: <Check size={12} />, color: '#3b82f6' }],
+  confirmado: [{ status: 'pronto', label: 'Pronto', icon: <Bell size={12} />, color: '#8b5cf6' }],
+  pronto: [{ status: 'entrega', label: 'Saiu pra entrega', icon: <Bike size={12} />, color: '#22c55e' }],
+  despachado: [{ status: 'concluido', label: 'Concluir', icon: <Check size={12} />, color: '#22c55e' }],
 };
 
 const TYPE_BADGE: Record<string, { bg: string; text: string; label: string }> = {
@@ -52,26 +52,32 @@ function isOverdue(o: any): boolean {
   return limit ? elapsed > limit : false;
 }
 
-const PAYMENT_MAP: Record<string, { label: string; icon: string; color: string }> = {
-  pix: { label: 'PIX', icon: '📱', color: '#22c55e' },
-  dinheiro: { label: 'Dinheiro', icon: '💵', color: '#f59e0b' },
-  debito: { label: 'Débito', icon: '💳', color: '#3b82f6' },
-  credito: { label: 'Crédito', icon: '💳', color: '#8b5cf6' },
+const PAYMENT_MAP: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
+  pix: { label: 'PIX', icon: <Smartphone size={11} />, color: '#22c55e' },
+  dinheiro: { label: 'Dinheiro', icon: <Banknote size={11} />, color: '#f59e0b' },
+  debito: { label: 'Débito', icon: <CreditCard size={11} />, color: '#3b82f6' },
+  credito: { label: 'Crédito', icon: <CreditCard size={11} />, color: '#8b5cf6' },
 };
 
 function getPaymentBadge(payment: string) {
   if (!payment) return null;
   if (payment.includes(',')) {
     const parts = payment.split(',');
-    const labels = parts.map(p => {
+    const labels = parts.map((p, i) => {
       const [method, amount] = p.split(':');
       const info = PAYMENT_MAP[method];
-      return info ? `${info.icon} ${info.label} ${BRL(Number(amount))}` : method;
+      return (
+        <span key={i} className="inline-flex items-center gap-1">
+          {info ? <>{info.icon} {info.label}</> : method} {BRL(Number(amount))}
+        </span>
+      );
     });
-    return { label: labels.join(' + '), color: '#f59e0b' };
+    return { label: <span className="inline-flex items-center gap-1.5 flex-wrap">{labels}</span>, color: '#f59e0b' };
   }
   const info = PAYMENT_MAP[payment];
-  return info ? { label: `${info.icon} ${info.label}`, color: info.color } : { label: payment, color: '#9ca3af' };
+  return info
+    ? { label: <span className="inline-flex items-center gap-1">{info.icon} {info.label}</span>, color: info.color }
+    : { label: payment, color: '#9ca3af' };
 }
 
 const PAY_METHODS = [
@@ -155,7 +161,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
           <div className="flex items-center gap-2 flex-wrap min-w-0">
             <span className="text-sm font-black text-white">#{o.number}</span>
             {orderType === 'mesa' ? (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: '#581c87', color: '#d8b4fe' }}>📍 {o.addressText || 'Mesa'}</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: '#581c87', color: '#d8b4fe' }}><MapPin size={10} className="inline-block align-[-1px]" /> {o.addressText || 'Mesa'}</span>
             ) : (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: typeBadge.bg, color: typeBadge.text }}>{typeBadge.label}</span>
             )}
@@ -178,12 +184,12 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
               <Clock size={9} /> {new Date(o.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
               {isEnded && o.endedAt && <span>→ {new Date(o.endedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
               {elapsed > 0 && <span>• {elapsed}min</span>}
-              {overdue && <span className="font-bold text-red-400">⚠ atrasado</span>}
+              {overdue && <span className="font-bold text-red-400"><AlertTriangle size={9} className="inline-block align-[-1px]" /> atrasado</span>}
               {o.status === 'concluido' && wasOverdue && <span className="font-bold text-red-400">entregue atrasado</span>}
             </p>
             {waPhone && (
               <p className="text-[10px] leading-tight truncate mt-0.5" style={{ color: '#9ca3af' }} title={formatPhone(o.customerPhone || o.customer?.phone || '')}>
-                📞 {formatPhone(o.customerPhone || o.customer?.phone || '').replace(/^\+55\s+/, '')}
+                {formatPhone(o.customerPhone || o.customer?.phone || '').replace(/^\+55\s+/, '')}
               </p>
             )}
           </div>
@@ -210,7 +216,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
         })()}
         {troco > 0 && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
-            <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}>💵 Troco {BRL(o.changeFor)} ({BRL(troco)})</span>
+            <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> Troco {BRL(o.changeFor)} ({BRL(troco)})</span>
           </div>
         )}
 
@@ -245,17 +251,17 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
               );
             })()}
             {(o.nfeStatus || o.status !== 'cancelado') && (() => {
-              const chip = o.nfeStatus === 'issued' ? { t: `🧾 Nota fiscal emitida${o.nfeNumber ? ` #${o.nfeNumber}` : ''}`, c: '#4ade80' }
-                : o.nfeStatus === 'error' ? { t: '⚠️ Erro na nota fiscal', c: '#f87171' }
-                : o.nfeStatus === 'cancelled' ? { t: '❌ Nota fiscal cancelada', c: '#9ca3af' }
-                : o.nfeStatus ? { t: o.nfeStatus === 'processing' ? '⏳ Nota processando...' : '🧾 Nota na fila...', c: '#60a5fa' }
-                : o.emitRequested ? { t: '🧾 Nota fiscal pendente — falta emitir', c: '#f59e0b' }
-                : { t: '🧾 Sem nota fiscal', c: '#9ca3af' };
+              const chip = o.nfeStatus === 'issued' ? { t: `Nota fiscal emitida${o.nfeNumber ? ` #${o.nfeNumber}` : ''}`, c: '#4ade80' }
+                : o.nfeStatus === 'error' ? { t: 'Erro na nota fiscal', c: '#f87171' }
+                : o.nfeStatus === 'cancelled' ? { t: 'Nota fiscal cancelada', c: '#9ca3af' }
+                : o.nfeStatus ? { t: o.nfeStatus === 'processing' ? 'Nota processando...' : 'Nota na fila...', c: '#60a5fa' }
+                : o.emitRequested ? { t: 'Nota fiscal pendente — falta emitir', c: '#f59e0b' }
+                : { t: 'Sem nota fiscal', c: '#9ca3af' };
               return (
                 <div className="mt-2 pt-2 border-t border-gray-700 space-y-1">
                   {(o.emitRequested || o.customer?.cpf) && o.nfeStatus !== 'issued' && o.nfeStatus !== 'cancelled' && (
                     <p className="text-[11px] font-bold" style={{ color: o.emitRequested ? '#f59e0b' : '#9ca3af' }}>
-                      {o.emitRequested ? (o.type === 'entrega' ? '🔔 Entrega — emitir nota fiscal' : '🔔 Cliente pediu nota fiscal') : 'Documento informado'}{o.customer?.cpf ? ` — ${docLabel(o.customer.cpf)}: ${docFmt(o.customer.cpf)}` : ''}
+                      {o.emitRequested ? (o.type === 'entrega' ? 'Entrega — emitir nota fiscal' : 'Cliente pediu nota fiscal') : 'Documento informado'}{o.customer?.cpf ? ` — ${docLabel(o.customer.cpf)}: ${docFmt(o.customer.cpf)}` : ''}
                     </p>
                   )}
                   <p className="text-[10px] font-bold" style={{ color: chip.c }}>{chip.t}</p>
@@ -263,7 +269,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
                   {o.nfeKey && <p className="text-[9px] text-gray-500 break-all">Chave: {o.nfeKey}</p>}
                   {o.nfeStatus === 'issued' && (
                     <div className="flex gap-1.5 pt-1">
-                      <button onClick={(e) => { e.stopPropagation(); onNfe(o, 'danfe'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>📄 DANFE</button>
+                      <button onClick={(e) => { e.stopPropagation(); onNfe(o, 'danfe'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>DANFE</button>
                       <button onClick={(e) => { e.stopPropagation(); window.open(`/api/nfe?orderId=${o.id}&doc=xml`, '_blank'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>XML</button>
                       <button onClick={(e) => { e.stopPropagation(); onNfe(o, 'cancel'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>✕ Cancelar nota</button>
                     </div>
@@ -291,7 +297,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
           const isDeliveryOrder = o.type === 'entrega' && !(o.addressText || '').toUpperCase().includes('RETIRADA') && !(o.addressText || '').toUpperCase().includes('CONSUMO NO LOCAL');
           const toConcluido = next.status === 'entrega' && !isDeliveryOrder;
           const label = toConcluido ? 'Concluir' : next.label;
-          const icon = toConcluido ? '✅' : next.icon;
+          const icon = toConcluido ? <Check size={12} /> : next.icon;
           return (
             <button
               key={next.status}
@@ -811,7 +817,7 @@ export default function Pedidos() {
             <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-[140px] max-h-[calc(100vh-320px)] scrollbar-hide">
               {col.orders.length === 0 && (
                 <div className="flex flex-col items-center justify-center h-28 text-[11px] font-medium rounded-xl border-2 border-dashed" style={{ borderColor: 'rgba(255,255,255,0.1)', color: '#5a5060' }}>
-                  <span className="text-2xl mb-2 opacity-40">🍜</span>
+                  <span className="text-2xl mb-2 opacity-40"><ClipboardList size={24} /></span>
                   {dragOverCol === col.id ? 'Solte aqui' : 'Nenhum pedido'}
                 </div>
               )}
@@ -831,13 +837,13 @@ export default function Pedidos() {
       <div className="rounded-2xl overflow-hidden mb-4" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
         <button onClick={() => setShowHistory(!showHistory)} className="w-full flex items-center px-5 py-3.5 transition-colors hover:bg-white/[0.02] relative">
           <div className="flex-1 flex justify-center items-center gap-3">
-            <span className="text-base">✅</span>
+            <span className="text-base"><CheckCircle2 size={15} className="text-green-500" /></span>
             <span className="text-sm font-bold text-white">Concluídos</span>
             <span className="text-[10px] px-2 py-0.5 rounded font-bold text-white" style={{ background: '#22c55e' }}>{concluidos.length}</span>
           </div>
           <div className="w-px h-5" style={{ background: 'rgba(255,255,255,0.1)' }} />
           <div className="flex-1 flex justify-center items-center gap-3">
-            <span className="text-base">❌</span>
+            <span className="text-base"><XCircle size={15} className="text-gray-500" /></span>
             <span className="text-sm font-bold text-white">Cancelados</span>
             <span className="text-[10px] px-2 py-0.5 rounded font-bold text-white" style={{ background: '#6b7280' }}>{cancelados.length}</span>
           </div>
@@ -851,7 +857,7 @@ export default function Pedidos() {
           <div className="rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
             <div className="px-5 py-3.5">
               <div className="flex items-center gap-3">
-                <span className="text-base">✅</span>
+                <span className="text-base"><CheckCircle2 size={15} className="text-green-500" /></span>
                 <span className="text-sm font-bold text-white">Concluídos</span>
               </div>
             </div>
@@ -865,7 +871,7 @@ export default function Pedidos() {
           <div className="rounded-2xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
             <div className="px-5 py-3.5">
               <div className="flex items-center gap-3">
-                <span className="text-base">❌</span>
+                <span className="text-base"><XCircle size={15} className="text-gray-500" /></span>
                 <span className="text-sm font-bold text-white">Cancelados</span>
               </div>
             </div>
@@ -917,7 +923,7 @@ export default function Pedidos() {
             <div className="rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
               <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4" style={{ background: '#1a1520', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
                 <div>
-                  <h3 className="font-black text-base text-white flex items-center gap-2">✏️ Editar pedido #{editOrder.number}</h3>
+                  <h3 className="font-black text-base text-white flex items-center gap-2"><Pencil size={15} /> Editar pedido #{editOrder.number}</h3>
                   <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>alterações valem para a produção e a impressão</p>
                 </div>
                 <button onClick={() => setEditOrder(null)} className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
@@ -928,13 +934,13 @@ export default function Pedidos() {
               <div className="p-5 space-y-4">
                 {nfeLocked && (
                   <div className="px-4 py-3 rounded-xl text-[11px] font-bold" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#f87171' }}>
-                    🧾 Nota fiscal #{editOrder.nfeNumber || ''} já emitida — cancele a nota antes de editar o pedido.
+                    Nota fiscal #{editOrder.nfeNumber || ''} já emitida — cancele a nota antes de editar o pedido.
                   </div>
                 )}
 
                 {/* Itens */}
                 <div>
-                  <label className="block text-[10px] uppercase tracking-widest font-bold mb-2" style={{ color: '#8a7a6a' }}>🍽️ Itens ({editItems.length})</label>
+                  <label className="block text-[10px] uppercase tracking-widest font-bold mb-2" style={{ color: '#8a7a6a' }}>Itens ({editItems.length})</label>
                   <div className="space-y-2">
                     {editItems.map((it: any, idx: number) => (
                       <ItemCard key={it.id || `new-${idx}`} qty={it.qty} name={it.name} unitPrice={it.unitPrice} addons={it.addons || []}>
@@ -992,15 +998,15 @@ export default function Pedidos() {
                 {/* Cliente e entrega */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="col-span-2">
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>👤 Nome do cliente</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Nome do cliente</label>
                     <input value={editForm.customerName} onChange={(e) => setEditForm((f: any) => ({ ...f, customerName: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div>
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>📱 Telefone</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Telefone</label>
                     <input value={editForm.customerPhone} onChange={(e) => setEditForm((f: any) => ({ ...f, customerPhone: maskPhone(e.target.value) }))} inputMode="tel" maxLength={20} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div>
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>📦 Tipo</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Tipo</label>
                     <select value={editForm.type} onChange={(e) => setEditForm((f: any) => ({ ...f, type: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle}>
                       <option value="entrega">Entrega</option>
                       <option value="retirada">Retirada</option>
@@ -1010,25 +1016,25 @@ export default function Pedidos() {
                     </select>
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>🪪 CPF / CNPJ (para emitir a nota fiscal)</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>CPF / CNPJ (para emitir a nota fiscal)</label>
                     <input value={editForm.customerCpf || ''} onChange={(e) => setEditForm((f: any) => ({ ...f, customerCpf: maskCpf(e.target.value) }))} placeholder="000.000.000-00 ou 00.000.000/0000-00" inputMode="numeric" maxLength={18} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                     <p className="text-[9px] mt-1" style={{ color: '#6b5f55' }}>Vale para a nota do pedido (depois de emitida, só cancelando e emitindo de novo).</p>
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>📍 Endereço / Mesa</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Endereço / Mesa</label>
                     <input value={editForm.addressText} onChange={(e) => setEditForm((f: any) => ({ ...f, addressText: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div>
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>🛵 Taxa de entrega</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Taxa de entrega</label>
                     <input type="number" min={0} step="0.5" value={editForm.deliveryFee} onChange={(e) => setEditForm((f: any) => ({ ...f, deliveryFee: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div>
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>🏷️ Desconto</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Desconto</label>
                     <input type="number" min={0} step="0.5" value={editForm.discount} onChange={(e) => setEditForm((f: any) => ({ ...f, discount: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div className="col-span-2">
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-[10px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>💳 Pagamento</label>
+                      <label className="block text-[10px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>Pagamento</label>
                       <button
                         type="button"
                         onClick={() => {
@@ -1169,11 +1175,11 @@ export default function Pedidos() {
                     )}
                   </div>
                   <div>
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>💵 Troco para</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}><Banknote size={10} className="inline-block align-[-1px]" /> Troco para</label>
                     <input type="number" min={0} step="0.5" value={editForm.changeFor} onChange={(e) => setEditForm((f: any) => ({ ...f, changeFor: e.target.value }))} placeholder="0,00" className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle} />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>📝 Observação do pedido</label>
+                    <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Observação do pedido</label>
                     <textarea rows={2} value={editForm.note} onChange={(e) => setEditForm((f: any) => ({ ...f, note: e.target.value }))} className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none" style={inputStyle} />
                   </div>
                 </div>
@@ -1198,7 +1204,7 @@ export default function Pedidos() {
                   className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white disabled:opacity-40 transition-all hover:brightness-110 active:scale-95"
                   style={{ background: '#3b82f6' }}
                 >
-                  💾 Salvar alterações
+                  <span className="inline-flex items-center justify-center gap-1.5"><Save size={13} /> Salvar alterações</span>
                 </button>
               </div>
             </div>
@@ -1212,7 +1218,7 @@ export default function Pedidos() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-5">
               <div>
-                <h3 className="font-black text-base" style={{ color: '#f0e8e0' }}>🛵 Despachar #{dispatchOrder.number}</h3>
+                <h3 className="font-black text-base flex items-center gap-2" style={{ color: '#f0e8e0' }}><Bike size={15} /> Despachar #{dispatchOrder.number}</h3>
                 <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>{dispatchOrder.customerName}</p>
               </div>
               <button onClick={() => setDispatchOrder(null)} className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
@@ -1241,7 +1247,7 @@ export default function Pedidos() {
             </div>
             {(drivers as any[]).find((d: any) => d.id === selectedDriver)?.name?.match(/ponto/i) && (
               <div className="mb-5">
-                <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>✍️ Nome do motoboy (anotação)</label>
+                <label className="block text-[10px] uppercase tracking-widest font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Nome do motoboy (anotação)</label>
                 <input value={driverNote} onChange={(e) => setDriverNote(e.target.value)} placeholder="Ex.: Joãozinho — quem tá levando hoje"
                   className="w-full px-3 py-3 rounded-xl text-sm outline-none transition-all duration-200 hover:border-white/20 focus:border-amber-400/50" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#f0e8e0' }} />
               </div>
@@ -1271,10 +1277,10 @@ export default function Pedidos() {
           }
           return pay === 'dinheiro' ? Math.max(0, confirmPopup.changeFor - confirmPopup.total) : 0;
         })();
-        const reminders: { icon: string; text: string; color: string }[] = [];
-        if (trocoVal > 0) reminders.push({ icon: '💵', text: `Levar troco ${BRL(confirmPopup.changeFor)} (${BRL(trocoVal)})`, color: '#f59e0b' });
-        if (hasCartao) reminders.push({ icon: '💳', text: 'Levar maquininha', color: '#3b82f6' });
-        if (hasBebida) reminders.push({ icon: '🍺', text: 'Levar bebidas', color: '#22c55e' });
+        const reminders: { icon: React.ReactNode; text: string; color: string }[] = [];
+        if (trocoVal > 0) reminders.push({ icon: <Banknote size={15} />, text: `Levar troco ${BRL(confirmPopup.changeFor)} (${BRL(trocoVal)})`, color: '#f59e0b' });
+        if (hasCartao) reminders.push({ icon: <CreditCard size={15} />, text: 'Levar maquininha', color: '#3b82f6' });
+        if (hasBebida) reminders.push({ icon: <Beer size={15} />, text: 'Levar bebidas', color: '#22c55e' });
 
         const driverName = (drivers as any[]).find((d: any) => d.id === selectedDriver)?.name || '';
 
@@ -1283,7 +1289,7 @@ export default function Pedidos() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-5">
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(74,222,128,0.15)' }}>
-                <span className="text-2xl">🛵</span>
+                <Bike size={24} className="text-green-400" />
               </div>
               <h3 className="font-black text-lg text-white">Confirmar despacho</h3>
               <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>Pedido #{confirmPopup.number} → {driverName}{driverNote.trim() ? ` (${driverNote.trim()})` : ''}</p>
@@ -1291,10 +1297,10 @@ export default function Pedidos() {
 
             {reminders.length > 0 && (
               <div className="space-y-2 mb-5">
-                <p className="text-[10px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>⚠️ Lembrete para o motoboy</p>
+                <p className="text-[10px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>Lembrete para o motoboy</p>
                 {reminders.map((r, i) => (
                   <div key={i} className="flex items-center gap-3 px-4 py-3 rounded-xl" style={{ background: `${r.color}12`, border: `1px solid ${r.color}30` }}>
-                    <span className="text-lg">{r.icon}</span>
+                    <span className="flex items-center">{r.icon}</span>
                     <span className="text-[12px] font-bold" style={{ color: r.color }}>{r.text}</span>
                   </div>
                 ))}
@@ -1309,7 +1315,7 @@ export default function Pedidos() {
 
             <div className="flex gap-2">
               <button onClick={() => setConfirmPopup(null)} className="flex-1 rounded-xl py-3 text-[12px] font-bold transition-all hover:scale-[1.02]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Voltar</button>
-              <button onClick={() => { dispatchWithDriver(confirmPopup.id, selectedDriver, driverNote); setConfirmPopup(null); }} className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#22c55e' }}>✅ Confirmar</button>
+              <button onClick={() => { dispatchWithDriver(confirmPopup.id, selectedDriver, driverNote); setConfirmPopup(null); }} className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#22c55e' }}><span className="inline-flex items-center gap-1.5"><Check size={13} /> Confirmar</span></button>
             </div>
           </div>
         </div>
@@ -1321,7 +1327,7 @@ export default function Pedidos() {
           <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-4">
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: nfeDialog.mode === 'emit' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)' }}>
-                <span className="text-2xl">{nfeDialog.mode === 'emit' ? '🧾' : '❌'}</span>
+                {nfeDialog.mode === 'emit' ? <ReceiptText size={24} className="text-green-400" /> : <XCircle size={24} className="text-red-400" />}
               </div>
               <h3 className="font-black text-lg text-white">{nfeDialog.mode === 'emit' ? 'Emitir nota fiscal' : 'Cancelar nota fiscal'}</h3>
               <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>Pedido #{nfeDialog.order.number} · {BRL(nfeDialog.order.total)}</p>

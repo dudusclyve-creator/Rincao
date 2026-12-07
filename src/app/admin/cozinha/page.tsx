@@ -1,17 +1,17 @@
 'use client';
 import { useEffect, useRef, useState, useMemo } from 'react';
-import { ChefHat, AlertTriangle, Flame, Timer, MessageSquare, PlusCircle, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { ChefHat, AlertTriangle, Flame, Timer, MessageSquare, PlusCircle, CheckCircle2, ChevronDown, ChevronUp, Bike, ShoppingBag, Utensils, ReceiptText, User, Lock, Printer } from 'lucide-react';
 import { PageLoading } from '@/components/PageLoading';
 
 const STATUS_NEXT: Record<string, string> = { confirmado: 'preparo', preparo: 'pronto' };
 const STATUS_LABEL: Record<string, string> = { confirmado: 'A PREPARAR', preparo: 'EM PREPARO', pronto: 'PRONTO' };
 const STATUS_COLOR: Record<string, string> = { confirmado: '#f59e0b', preparo: '#3b82f6', pronto: '#22c55e' };
 
-const TYPE_META: Record<string, { label: string; icon: string; color: string }> = {
-  entrega: { label: 'ENTREGA', icon: '🛵', color: '#22c55e' },
-  retirada: { label: 'RETIRADA', icon: '🏃', color: '#3b82f6' },
-  mesa: { label: 'MESA', icon: '🍽️', color: '#f59e0b' },
-  balcao: { label: 'BALCÃO', icon: '🧾', color: '#8b5cf6' },
+const TYPE_META: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
+  entrega: { label: 'ENTREGA', icon: <Bike size={12} />, color: '#22c55e' },
+  retirada: { label: 'RETIRADA', icon: <ShoppingBag size={12} />, color: '#3b82f6' },
+  mesa: { label: 'MESA', icon: <Utensils size={12} />, color: '#f59e0b' },
+  balcao: { label: 'BALCÃO', icon: <ReceiptText size={12} />, color: '#8b5cf6' },
 };
 
 function TimerBadge({ createdAt }: { createdAt: string }) {
@@ -71,7 +71,7 @@ function MiniPedido({ o, cor }: { o: any; cor: string }) {
             </div>
           );
         })}
-        {o.customerName && <p className="text-xs font-black text-gray-300 pt-1">👤 {o.customerName}</p>}
+        {o.customerName && <p className="text-xs font-black text-gray-300 pt-1 flex items-center gap-1"><User size={11} /> {o.customerName}</p>}
         <p className="text-[10px] text-gray-500 pt-0.5">{hora}</p>
       </div>
     </div>
@@ -197,11 +197,11 @@ export default function Cozinha() {
               {/* Type strip */}
               <div className="px-4 py-2 flex items-center justify-between" style={{ background: `${type.color}12`, borderBottom: `1px solid ${type.color}25` }}>
                 <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" style={{ color: type.color }}>
-                  <span>{type.icon}</span>
+                  <span className="flex items-center">{type.icon}</span>
                   {o.type === 'mesa' && o.table?.number ? String(o.table.number).toUpperCase() : type.label}
                 </span>
                 {o.customerName && (
-                  <span className="text-[15px] font-black text-white truncate max-w-[55%] text-right">👤 {o.customerName}</span>
+                  <span className="text-[15px] font-black text-white truncate max-w-[55%] text-right inline-flex items-center gap-1 justify-end"><User size={13} /> {o.customerName}</span>
                 )}
               </div>
 
@@ -273,8 +273,8 @@ export default function Cozinha() {
                     style={next === 'pronto'
                       ? { background: 'linear-gradient(135deg, #22c55e, #16a34a)', boxShadow: '0 4px 16px rgba(34,197,94,0.25)' }
                       : { background: 'rgba(59,130,246,0.18)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.35)' }}>
-                    {next === 'preparo' && '👨‍🍳 PREPARAR'}
-                    {next === 'pronto' && '✓ PEDIDO PRONTO'}
+                    {next === 'preparo' && <span className="inline-flex items-center justify-center gap-1.5"><ChefHat size={15} /> PREPARAR</span>}
+                    {next === 'pronto' && <span className="inline-flex items-center justify-center gap-1.5"><CheckCircle2 size={15} /> PEDIDO PRONTO</span>}
                   </button>
                 )}
               </div>
@@ -348,10 +348,10 @@ export default function Cozinha() {
                         );
                       })}
                       {o.note && (
-                        <p className="text-[11px] font-black pt-1" style={{ color: '#fbbf24' }}>⚠️ {o.note}</p>
+                        <p className="text-[11px] font-black pt-1 flex items-start gap-1" style={{ color: '#fbbf24' }}><AlertTriangle size={11} className="mt-0.5 shrink-0" /> {o.note}</p>
                       )}
                       {o.customerName && (
-                        <p className="text-xs font-black text-gray-300 pt-1">👤 {o.customerName}</p>
+                        <p className="text-xs font-black text-gray-300 pt-1 flex items-center gap-1"><User size={11} /> {o.customerName}</p>
                       )}
                     </div>
                   </div>

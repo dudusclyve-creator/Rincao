@@ -5,7 +5,7 @@ import { parseAddress, flattenZones } from '@/lib/address';
 import { useScrollRail } from '@/lib/useScrollRail';
 import { ItemCard } from '@/components/ItemCard';
 import { PixQr } from '@/components/PixQr';
-import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye } from 'lucide-react';
+import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye, Utensils, CheckCircle2, Check, ClipboardCopy } from 'lucide-react';
 import { PdvReceiveModal } from '@/components/PdvReceiveModal';
 
 const DELIVERY_ZONES_FALLBACK: Record<string, { name: string; fee: number }[]> = {
@@ -71,7 +71,7 @@ function ProductModal({ product, allProducts, onClose, onAdd }: { product: any; 
         <div className="relative h-44 overflow-hidden rounded-t-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
           {product.photoUrl
             ? <img src={product.photoUrl} className="w-full h-full object-cover" alt="" />
-            : <div className="w-full h-full flex items-center justify-center text-5xl text-gray-600">🍽</div>}
+            : <div className="w-full h-full flex items-center justify-center text-gray-600"><Utensils size={44} /></div>}
           <div className="absolute inset-0 bg-gradient-to-t from-[#1e1828] via-transparent to-transparent" />
           <button onClick={onClose} className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/15 hover:rotate-90 transition-all duration-300">
             <X size={16} />
@@ -220,7 +220,7 @@ function PixPdvModal({ sale, cardFees, onApproved, onCancel, onSwitch }: {
       <div className="w-full max-w-sm rounded-2xl p-5 text-center" style={{ background: '#241016', border: '1px solid #3a2028', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }}>
         {status === 'approved' ? (
           <div className="py-6">
-            <div className="w-16 h-16 rounded-full flex items-center justify-center text-3xl mx-auto" style={{ background: 'rgba(34,197,94,0.15)' }}>✅</div>
+            <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto" style={{ background: 'rgba(34,197,94,0.15)' }}><CheckCircle2 size={30} className="text-green-400" /></div>
             <h3 className="text-lg font-black text-white mt-3">PAGAMENTO CONFIRMADO</h3>
             <p className="text-xs text-gray-400 mt-1">Venda #{sale?.order?.number} • {BRL(Number(sale?.total || sale?.order?.total || 0))}</p>
             <p className="text-[10px] text-gray-500 mt-2">Imprimindo a comanda...</p>
@@ -247,7 +247,7 @@ function PixPdvModal({ sale, cardFees, onApproved, onCancel, onSwitch }: {
                 </div>
                 <button onClick={copy} className="w-full mt-3 py-2.5 rounded-xl text-xs font-bold transition-all"
                   style={copied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>
-                  {copied ? '✅ Código copiado' : '📋 Copiar código copia e cola'}
+                  {copied ? <span className="inline-flex items-center gap-1"><Check size={12} /> Código copiado</span> : <span className="inline-flex items-center gap-1"><ClipboardCopy size={12} /> Copiar código copia e cola</span>}
                 </button>
                 <div className="mt-3 flex items-center justify-center gap-2">
                   <span className="w-4 h-4 rounded-full border-2 animate-spin" style={{ borderColor: '#22c55e', borderTopColor: 'transparent' }} />
@@ -371,14 +371,14 @@ function PixStaticPdvModal({ sale, onConfirm, onClose }: {
         </div>
         <button onClick={copy} className="w-full mt-3 py-2.5 rounded-xl text-xs font-bold transition-all"
           style={copied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>
-          {copied ? '✅ Código copiado' : '📋 Copiar código copia e cola'}
+          {copied ? <span className="inline-flex items-center gap-1"><Check size={12} /> Código copiado</span> : <span className="inline-flex items-center gap-1"><ClipboardCopy size={12} /> Copiar código copia e cola</span>}
         </button>
         <p className="text-[10px] text-gray-500 mt-2 leading-snug">
           O sistema não confirma sozinho. Confira o valor na conta e confirme para finalizar e imprimir a comanda.
         </p>
         <button onClick={onConfirm} className="w-full mt-3 py-3 rounded-xl text-sm font-black text-white pdv-btn-hover"
           style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', boxShadow: '0 4px 20px rgba(22,163,74,0.3)' }}>
-          ✅ Já recebi o PIX — finalizar venda
+          <span className="inline-flex items-center justify-center gap-1.5"><Check size={13} /> Já recebi o PIX — finalizar venda</span>
         </button>
         <button onClick={onClose} className="w-full mt-2 py-2 text-[10px] font-bold text-gray-500 hover:text-white transition-colors">
           Voltar sem finalizar
@@ -940,7 +940,7 @@ export default function PDV() {
                   <div className="w-full h-20 overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)' }}>
                     {p.photoUrl
                       ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                      : <div className="w-full h-full flex items-center justify-center text-2xl text-gray-700">🍽</div>}
+                      : <div className="w-full h-full flex items-center justify-center text-gray-700"><Utensils size={22} /></div>}
                   </div>
                   {/* Info */}
                   <div className="p-3">
@@ -1343,7 +1343,7 @@ export default function PDV() {
                   disabled={!cart.length || finishing || (type === 'mesa' && !selectedTable) || (type === 'entrega' && (!deliveryCity || !deliveryBairro))}
                   className="w-full py-4 rounded-xl text-base font-bold text-white disabled:opacity-30 disabled:cursor-not-allowed pdv-btn-hover"
                   style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
-                  {finishing ? 'Finalizando...' : pixAutoHere ? '📱 Gerar QR Code PIX' : 'Finalizar + Imprimir'}
+                  {finishing ? 'Finalizando...' : pixAutoHere ? 'Gerar QR Code PIX' : 'Finalizar + Imprimir'}
                 </button>
                 {pixAutoHere && (
                   <>
@@ -1368,7 +1368,7 @@ export default function PDV() {
                       disabled={!cart.length || finishing || (type === 'mesa' && !selectedTable) || (type === 'entrega' && (!deliveryCity || !deliveryBairro))}
                       className="w-full mt-2 py-3 rounded-xl text-sm font-bold disabled:opacity-30 disabled:cursor-not-allowed pdv-btn-hover"
                       style={{ background: 'rgba(34,197,94,0.1)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
-                      📱 QR PIX da parte ({BRL(pixPartAmount)})
+                      QR PIX da parte ({BRL(pixPartAmount)})
                     </button>
                     <p className="text-[10px] text-center text-gray-500 mt-2 leading-snug">
                       Pagamento dividido: o QR cobra só a parte em PIX ({BRL(pixPartAmount)}); o restante você recebe na outra forma.

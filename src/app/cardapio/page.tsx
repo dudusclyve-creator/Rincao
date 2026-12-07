@@ -4,17 +4,28 @@ import { useCart } from '@/lib/store';
 import { BRL, isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, type CartAddon } from '@/lib/utils';
 import { parseAddress as parseAddressText, flattenZones } from '@/lib/address';
 import { PixQr } from '@/components/PixQr';
+import {
+  Star, Heart, Search, RotateCcw, Utensils, Sparkles, Flame, Snowflake, MapPin,
+  AlertTriangle, Bike, Footprints, Home, ClipboardList, Smartphone, Banknote,
+  CreditCard, Check, ClipboardCopy, Package, Pizza, Cookie, Sandwich, CupSoda,
+  Drumstick, PlusCircle, CheckCircle2, X
+} from 'lucide-react';
 
 type Product = any;
 
-const EMOJI: Record<string, string> = {
-  COMBOS: '🍔', 'CAIXAS E TÁBUAS': '🍱', XIS: '🍔', 'XIS FAMÍLIA': '🍔', TORRADAS: '🥪',
-  'CACHORRO QUENTE': '🌭', PASTÉIS: '🥟', PIZZAS: '🍕', PORÇÕES: '🍟',
-  ADICIONAIS: '🧀', BEBIDAS: '🥤',
-  Combos: '🍔', 'Caixas e Tábuas': '🍱', Xis: '🍔', 'Xis Família': '🍔', Torradas: '🥪',
-  'Cachorro Quente': '🌭', Pastéis: '🥟', Pizzas: '🍕', Porções: '🍟',
-  Adicionais: '🧀', Bebidas: '🥤',
+const CATEGORY_ICON: Record<string, any> = {
+  COMBOS: Sandwich, 'CAIXAS E TÁBUAS': Package, XIS: Sandwich, 'XIS FAMÍLIA': Sandwich, TORRADAS: Cookie,
+  'CACHORRO QUENTE': Sandwich, PASTÉIS: Cookie, PIZZAS: Pizza, PORÇÕES: Drumstick,
+  ADICIONAIS: PlusCircle, BEBIDAS: CupSoda,
+  Combos: Sandwich, 'Caixas e Tábuas': Package, Xis: Sandwich, 'Xis Família': Sandwich, Torradas: Cookie,
+  'Cachorro Quente': Sandwich, Pastéis: Cookie, Pizzas: Pizza, Porções: Drumstick,
+  Adicionais: PlusCircle, Bebidas: CupSoda,
 };
+
+function CatIcon({ name, size = 24 }: { name?: string; size?: number }) {
+  const Ico = CATEGORY_ICON[name || ''] || Utensils;
+  return <Ico size={size} />;
+}
 
 const WA_GREEN = '#25D366';
 
@@ -296,8 +307,8 @@ export default function CardapioPage() {
         <div className="max-w-[1400px] mx-auto overflow-x-auto scrollbar-hide">
           <div className="flex gap-2 px-4 lg:px-8 py-2.5 min-w-max">
             <button onClick={() => selectCat('all')} data-tab-id="all" className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === 'all' ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}>Todos</button>
-            <button onClick={() => selectCat('best')} data-tab-id="best" className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === 'best' ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}>⭐ Mais pedidos</button>
-            <button onClick={() => selectCat('fav')} data-tab-id="fav" className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === 'fav' ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}>❤️ Favoritos</button>
+            <button onClick={() => selectCat('best')} data-tab-id="best" className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === 'best' ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}><span className="inline-flex items-center gap-1"><Star size={11} /> Mais pedidos</span></button>
+            <button onClick={() => selectCat('fav')} data-tab-id="fav" className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === 'fav' ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}><span className="inline-flex items-center gap-1"><Heart size={11} /> Favoritos</span></button>
             {visibleCategories.map((c: any) => (
               <button key={c.id} onClick={() => selectCat(c.id)} className="whitespace-nowrap rounded-full px-4 py-1.5 text-[11px] font-bold transition" style={cat === c.id ? { background: C.bgChipActive, color: C.textLight } : { background: C.bgChip, color: C.textMuted }}>{titleCase(c.name)}</button>
             ))}
@@ -307,7 +318,7 @@ export default function CardapioPage() {
 
       {/* ===== BUSCA (mobile) ===== */}
       <div className="lg:hidden px-4 py-2">
-        <input className="w-full rounded-xl px-4 py-2 text-sm outline-none" style={{ background: C.bgChip, border: `1px solid ${C.border}`, color: C.textLight }} placeholder="🔍 Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="w-full rounded-xl px-4 py-2 text-sm outline-none" style={{ background: C.bgChip, border: `1px solid ${C.border}`, color: C.textLight }} placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
 
       {/* ===== CONTEÚDO ===== */}
@@ -318,14 +329,14 @@ export default function CardapioPage() {
 
           {mesa && (
             <div className="rounded-xl p-3 text-sm font-bold text-center mb-4 flex items-center justify-center gap-2" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
-              🍽 Você está na <span className="font-black">{mesa.number}</span> — seu pedido já sai com o número da mesa.
+              <Utensils size={15} /> Você está na <span className="font-black">{mesa.number}</span> — seu pedido já sai com o número da mesa.
             </div>
           )}
 
           {repeatItems.length > 0 && cart.items.length === 0 && !hideRepeat && (
             <div className="mb-4 rounded-2xl overflow-hidden" style={{ background: 'rgba(107,58,31,0.25)', border: `1px solid ${C.border}` }}>
               <div className="flex items-center gap-3 px-4 pt-3">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style={{ background: C.bgChip, border: `1px solid ${C.border}` }}>🔁</div>
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style={{ background: C.bgChip, border: `1px solid ${C.border}` }}><RotateCcw size={17} /></div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold" style={{ color: C.textName }}>Seu último pedido</p>
                   <p className="text-[10px] truncate" style={{ color: C.textMuted }}>
@@ -355,7 +366,7 @@ export default function CardapioPage() {
               </ul>
               <div className="px-4 pb-3">
                 <button onClick={repeatLastOrder} className="w-full rounded-xl py-3 text-xs font-bold text-white flex items-center justify-center gap-2 transition-all duration-200 hover:brightness-110 active:scale-[0.98]" style={{ background: 'linear-gradient(135deg, #d97706, #b45309)', boxShadow: '0 4px 14px rgba(217,119,6,0.3)' }}>
-                  🔁 Repetir este pedido{repeatQty < (lastOrder?.items || []).reduce((s: number, i: any) => s + i.qty, 0) ? ' (selecionados)' : ''}
+                  <span className="inline-flex items-center gap-2"><RotateCcw size={14} /> Repetir este pedido</span>{repeatQty < (lastOrder?.items || []).reduce((s: number, i: any) => s + i.qty, 0) ? ' (selecionados)' : ''}
                 </button>
               </div>
             </div>
@@ -376,11 +387,11 @@ export default function CardapioPage() {
                   return (
                     <button key={p.id} onClick={() => !soldOut && open && setModal(p)} disabled={soldOut || !open} className="flex gap-2.5 sm:gap-3 p-2 sm:p-2.5 rounded-xl text-left transition disabled:cursor-not-allowed group relative" style={{ background: C.bgCard, border: soldOut ? '2px solid #dc2626' : `1px solid ${C.border}40` }}>
                       <span onClick={(e) => { e.stopPropagation(); toggleFav(p.id); }} className="absolute bottom-1.5 right-1.5 z-20 w-7 h-7 rounded-full flex items-center justify-center text-sm cursor-pointer transition-all duration-200 hover:scale-125" style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(4px)' }} title="Favoritar">
-                        {favorites.includes(p.id) ? '❤️' : '🤍'}
+                        {favorites.includes(p.id) ? <Heart size={14} fill="#ef4444" color="#ef4444" /> : <Heart size={14} color="#e8d5c0" />}
                       </span>
                       <div className="relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-lg shrink-0" style={{ background: C.bg }}>
                         <div className="w-full h-full rounded-lg overflow-hidden" style={{ filter: soldOut ? 'grayscale(0.5) brightness(0.8)' : 'none' }}>
-                          {p.photoUrl ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" /> : <span className="flex items-center justify-center h-full text-2xl sm:text-3xl" style={{ color: C.textMuted }}>{EMOJI[p.category?.name] || '🍽'}</span>}
+                          {p.photoUrl ? <img src={p.photoUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" /> : <span className="flex items-center justify-center h-full" style={{ color: C.textMuted }}><CatIcon name={p.category?.name} size={30} /></span>}
                         </div>
                         {p.promoPrice && <span className="absolute top-0 left-0 rounded-br-lg rounded-tl-lg px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((p.promoPrice - p.price) / p.price) * 100)}%</span>}
                       </div>
@@ -390,9 +401,9 @@ export default function CardapioPage() {
                           <div className="flex items-start gap-1.5">
                             <h3 className="font-bold text-[11px] sm:text-xs lg:text-sm truncate" style={{ color: C.textName }}>{titleCase(p.name)}</h3>
                             <div className="hidden sm:flex items-center gap-0.5 flex-shrink-0">
-                              {p.newArrival && <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #15803d, #22c55e)' }}>✨ Novidade</span>}
-                              {p.bestSeller && <span className="badge-popular inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #c2410c, #f59e0b)' }}>🔥 Popular</span>}
-                              {p.category?.name?.toLowerCase() === 'bebidas' && <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #0369a1, #38bdf8)' }}>❄️ Gelado</span>}
+                              {p.newArrival && <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #15803d, #22c55e)' }}><span className="inline-flex items-center gap-1"><Sparkles size={10} /> Novidade</span></span>}
+                              {p.bestSeller && <span className="badge-popular inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #c2410c, #f59e0b)' }}><span className="inline-flex items-center gap-1"><Flame size={10} /> Popular</span></span>}
+                              {p.category?.name?.toLowerCase() === 'bebidas' && <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #0369a1, #38bdf8)' }}><span className="inline-flex items-center gap-1"><Snowflake size={10} /> Gelado</span></span>}
                               {p.promoPrice && <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] font-bold text-white" style={{ background: 'linear-gradient(to right, #b45309, #f59e0b)' }}>Promoção</span>}
                             </div>
                           </div>
@@ -417,8 +428,8 @@ export default function CardapioPage() {
                             )}
                           </div>
                           <div className="sm:hidden flex items-center gap-0.5 flex-wrap justify-end shrink-0">
-                            {p.newArrival && <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #15803d, #22c55e)' }}>✨ Novidade</span>}
-                            {p.bestSeller && <span className="badge-popular inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #c2410c, #f59e0b)' }}>🔥 Popular</span>}
+                            {p.newArrival && <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #15803d, #22c55e)' }}><span className="inline-flex items-center gap-1"><Sparkles size={10} /> Novidade</span></span>}
+                            {p.bestSeller && <span className="badge-popular inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-bold text-white" style={{ background: 'linear-gradient(to right, #c2410c, #f59e0b)' }}><span className="inline-flex items-center gap-1"><Flame size={10} /> Popular</span></span>}
                           </div>
                         </div>
                       </div>
@@ -441,7 +452,7 @@ export default function CardapioPage() {
                   <svg className="w-4 h-4" style={{ color: '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                 </div>
                 <div>
-                  <p className="text-[12px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
+                  <p className="text-[12px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
                   {deliveryType === 'entrega' && <p className="text-[10px]" style={{ color: '#b8906a' }}>{addressText && !isPickupLabel(addressText) ? BRL(taxaEntrega) : 'Defina o endereço'}</p>}
                 </div>
               </div>
@@ -513,15 +524,15 @@ export default function CardapioPage() {
                 <p className="text-[9px] font-semibold tracking-widest mb-2.5 text-gray-400">Como Você Quer Receber?</p>
                 <div className="space-y-1.5">
                   {[
-                    { id: 'entrega', icon: '🛵', label: 'Entrega', desc: 'A gente leva até você' },
-                    { id: 'retirada', icon: '🚶', label: 'Retirada', desc: 'Você retira no local' },
-                    { id: 'local', icon: '🏠', label: 'Consumo no local', desc: 'Você consome no local' },
+                    { id: 'entrega', icon: Bike, label: 'Entrega', desc: 'A gente leva até você' },
+                    { id: 'retirada', icon: Footprints, label: 'Retirada', desc: 'Você retira no local' },
+                    { id: 'local', icon: Home, label: 'Consumo no local', desc: 'Você consome no local' },
                   ].map((t) => (
                     <button key={t.id} onClick={() => {
                       if (t.id === 'entrega') { applyMode('entrega'); setDeliveryStep(1); }
                       else { applyMode(t.id); setAddressOpen(false); }
                     }} className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 text-left hover:shadow-sm" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f9f9f9', color: '#6b3a1f' }}>
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm" style={{ background: deliveryType === t.id ? 'rgba(255,255,255,0.15)' : '#fff' }}>{t.icon}</div>
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm" style={{ background: deliveryType === t.id ? 'rgba(255,255,255,0.15)' : '#fff' }}><t.icon size={14} /></div>
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-bold">{t.label}</p>
                         <p className="text-[9px] opacity-50">{t.desc}</p>
@@ -541,7 +552,7 @@ export default function CardapioPage() {
                 <div className="space-y-1.5">
                   {Object.keys(deliveryZones).map((city) => (
                     <button key={city} onClick={() => { setDeliveryCity(city); setDeliveryStep(2); }} className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryCity === city ? '#6b3a1f' : '#f9f9f9', color: deliveryCity === city ? '#fff' : '#6b3a1f' }}>
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm" style={{ background: deliveryCity === city ? 'rgba(255,255,255,0.15)' : '#fff' }}>📍</div>
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm" style={{ background: deliveryCity === city ? 'rgba(255,255,255,0.15)' : '#fff' }}><MapPin size={14} /></div>
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-bold">{titleCase(city)}</p>
                         <p className="text-[9px] opacity-50">{deliveryZones[city].length} Bairros</p>
@@ -665,7 +676,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
           <div className="relative h-44 sm:h-60 md:h-auto md:w-[46%] shrink-0 flex items-center justify-center overflow-hidden" style={{ background: '#f3ede6' }}>
             {product.photoUrl
               ? <img src={product.photoUrl} className="w-full h-full object-contain" alt={titleCase(product.name)} />
-              : <div className="w-full h-full flex items-center justify-center text-6xl text-gray-300" style={{ background: 'linear-gradient(135deg, #f7f2ec, #eadfd3)' }}>{EMOJI[product.category?.name] || '🍽'}</div>}
+              : <div className="w-full h-full flex items-center justify-center text-gray-300" style={{ background: 'linear-gradient(135deg, #f7f2ec, #eadfd3)' }}><CatIcon name={product.category?.name} size={52} /></div>}
             {product.promoPrice && <span className="absolute top-3 left-3 rounded-lg px-2 py-1 text-[11px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((product.promoPrice - product.price) / product.price) * 100)}%</span>}
           </div>
 
@@ -738,7 +749,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
                   const dp = d.promoPrice ?? d.price;
                   return (
                     <button key={d.id} onClick={() => { cart.add({ key: Math.random().toString(36), productId: d.id, name: d.name, unitPrice: dp, qty: 1, note: '', addons: [] }); }} className="flex-shrink-0 w-[104px] sm:w-[130px] rounded-xl p-2 text-center transition-all duration-200 hover:shadow-md active:scale-95 border" style={{ background: '#ffffff', borderColor: '#e2d2c0' }}>
-                      <div className="w-full h-14 sm:h-20 rounded-lg overflow-hidden mb-1.5" style={{ background: '#f0ebe5' }}>{d.photoUrl ? <img src={d.photoUrl} alt="" className="w-full h-full object-cover" /> : <span className="text-3xl">🥤</span>}</div>
+                      <div className="w-full h-14 sm:h-20 rounded-lg overflow-hidden mb-1.5" style={{ background: '#f0ebe5' }}>{d.photoUrl ? <img src={d.photoUrl} alt="" className="w-full h-full object-cover" /> : <CupSoda size={30} />}</div>
                       <p className="text-[9px] font-bold truncate" style={{ color: '#4a3222' }}>{titleCase(d.name)}</p>
                       <p className="text-[10px] font-bold" style={{ color: '#8b5e3a' }}>{BRL(dp)}</p>
                     </button>
@@ -811,7 +822,7 @@ function CartDrawer(props: any) {
             <svg className="w-4 h-4" style={{ color: addressText ? '#fff' : '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           </div>
           <div className="text-left flex-1 min-w-0">
-            <p className="text-[11px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !props.isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
+            <p className="text-[11px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !props.isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
             {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? BRL(deliveryFee) : 'Toque para escolher cidade e bairro'}</p>}
           </div>
           <svg className="w-4 h-4 shrink-0" style={{ color: '#b8906a', transform: step !== 0 ? 'rotate(180deg)' : '', transition: 'transform 0.2s', opacity: mesa ? 0 : 1 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
@@ -822,9 +833,9 @@ function CartDrawer(props: any) {
           <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
             <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Como Receber?</p>
             <div className="space-y-1.5">
-              {[{ id: 'entrega', icon: '🛵', label: 'Entrega' }, { id: 'retirada', icon: '🚶', label: 'Retirada' }, { id: 'local', icon: '🏠', label: 'No local' }].map((t) => (
+              {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada' }, { id: 'local', icon: Home, label: 'No local' }].map((t) => (
                 <button key={t.id} onClick={() => { if (t.id === 'entrega') { props.applyMode('entrega'); setStep(2); } else { props.applyMode(t.id); setStep(0); } }} className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left transition-all" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f5ebe0', color: '#5a4030' }}>
-                  <span className="text-sm">{t.icon}</span>
+                  <t.icon size={14} />
                   <span className="text-[11px] font-bold flex-1">{t.label}</span>
                   <span className="text-sm opacity-60">{t.id === 'entrega' ? '›' : '✓'}</span>
                 </button>
@@ -1106,11 +1117,11 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
         <div className="rounded-2xl p-6 max-w-md w-full" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.12)' }}>
           <div className="text-center">
             <div className="w-12 h-12 rounded-full flex items-center justify-center text-xl mx-auto" style={{ background: expired || failed ? '#fef2f2' : '#ecfdf5' }}>
-              {expired || failed ? '⚠️' : '📱'}
+              {expired || failed ? <AlertTriangle size={22} className="text-red-500" /> : <Smartphone size={22} className="text-green-600" />}
             </div>
             <h2 className="text-lg font-bold text-gray-900 mt-2">Pedido #{pix.order?.number} — PIX</h2>
             <p className="text-[11px] text-gray-400 mt-0.5">
-              {isMesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? '🛵 Entrega' : deliveryType === 'retirada' ? '🚶 Retirada' : '🏠 No local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
+              {isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada' : 'No local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
             </p>
             <p className="text-2xl font-black text-gray-900 mt-3">{BRL(Number(pix.total || pix.order?.total || 0))}</p>
           </div>
@@ -1121,7 +1132,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
               {pix.static && restaurant.pixKey && (
                 <div className="mt-2 flex items-center justify-center gap-2">
                   <p className="text-[11px] text-gray-600">Chave PIX: <b className="text-gray-800">{restaurant.pixKey}</b></p>
-                  <button onClick={copyPixKey} className="text-[10px] font-bold px-2 py-1 rounded-md" style={pixCopied ? { background: '#16a34a', color: '#fff' } : { background: '#e5e7eb', color: '#374151' }}>{pixCopied ? '✅' : '📋'}</button>
+                  <button onClick={copyPixKey} className="text-[10px] font-bold px-2 py-1 rounded-md" style={pixCopied ? { background: '#16a34a', color: '#fff' } : { background: '#e5e7eb', color: '#374151' }}>{pixCopied ? <Check size={13} /> : <ClipboardCopy size={13} />}</button>
                 </div>
               )}
               <button onClick={() => (pix.static ? startStaticPix(pix.order) : startPix(pix.order))} disabled={pixLoading} className="mt-2 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#dc2626', color: '#fff' }}>{pixLoading ? 'Gerando...' : 'Tentar de novo'}</button>
@@ -1138,7 +1149,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
                 <PixQr value={pix.qr} image={pix.qrImage} size={200} />
               </div>
               <button onClick={copyPixCode} className="w-full mt-3 rounded-xl py-2.5 text-xs font-bold transition-all" style={pixCodeCopied ? { background: '#16a34a', color: '#fff' } : { background: '#f3f4f6', color: '#374151' }}>
-                {pixCodeCopied ? '✅ Código copiado' : '📋 Copiar código PIX (copia e cola)'}
+                {pixCodeCopied ? <span className="inline-flex items-center justify-center gap-1.5"><Check size={13} /> Código copiado</span> : <span className="inline-flex items-center justify-center gap-1.5"><ClipboardCopy size={13} /> Copiar código PIX (copia e cola)</span>}
               </button>
               {pix.static ? (
                 <>
@@ -1182,7 +1193,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     return (
       <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm">
         <div className="rounded-2xl p-6 max-w-md w-full text-center" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.1)' }}>
-          <div className="w-14 h-14 rounded-full flex items-center justify-center text-2xl mx-auto bg-green-50">✅</div>
+          <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto bg-green-50"><CheckCircle2 size={26} className="text-green-600" /></div>
           <h2 className="text-xl font-bold text-gray-900 mt-3">Pedido #{done.number}!</h2>
           <p className="text-xs mt-1 text-gray-400">Total {BRL(done.total)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
           <pre className="text-left text-[10px] rounded-xl p-3 mt-3 whitespace-pre-wrap max-h-48 overflow-y-auto font-mono bg-gray-50 border border-gray-100 text-gray-700">{msg}</pre>
@@ -1202,7 +1213,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Finalizar pedido</h2>
-              <p className="text-[11px] mt-0.5 text-gray-400">{isMesa ? `🍽 ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? '🛵 Entrega' : deliveryType === 'retirada' ? '🚶 Retirada' : '🏠 No local'}</p>
+              <p className="text-[11px] mt-0.5 text-gray-400">{isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada' : 'No local'}</p>
             </div>
             <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-all duration-200">✕</button>
           </div>
@@ -1213,7 +1224,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             {deliveryType === 'entrega' && (
               <div className="rounded-xl p-3" style={{ background: addrOk ? '#f0fdf4' : '#fff7ed', border: `1px solid ${addrOk ? '#bbf7d0' : '#fed7aa'}` }}>
                 <p className="text-[11px] font-bold" style={{ color: addrOk ? '#166534' : '#c2410c' }}>
-                  {addrOk ? `📍 ${addressText}` : '⚠️ Endereço da entrega não definido'}
+                  {addrOk ? <span className="inline-flex items-center gap-1"><MapPin size={11} /> {addressText}</span> : <span className="inline-flex items-center gap-1"><AlertTriangle size={11} /> Endereço da entrega não definido</span>}
                 </p>
                 {!addrOk && (
                   <button onClick={onDefineAddress} className="mt-1.5 text-[11px] font-bold underline" style={{ color: '#6b3a1f' }}>Definir endereço agora</button>
@@ -1223,7 +1234,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             <div className="rounded-xl p-3" style={{ background: '#f9f9f9', border: '1px solid #ececec' }}>
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input type="checkbox" checked={emitNota} onChange={(e) => setEmitNota(e.target.checked)} className="w-4 h-4" style={{ accentColor: '#6b3a1f' }} />
-                <span className="text-xs font-bold" style={{ color: '#3a2515' }}>📋 Deseja emitir a nota fiscal?</span>
+                <span className="text-xs font-bold" style={{ color: '#3a2515' }}><span className="inline-flex items-center gap-1.5"><ClipboardList size={12} /> Deseja emitir a nota fiscal?</span></span>
               </label>
               {emitNota && (
                 <>
@@ -1237,9 +1248,9 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
           <div className="mt-5">
             <p className="text-[10px] font-semibold tracking-widest mb-2.5 text-gray-400">Pagamento</p>
             <div className="grid grid-cols-4 gap-2">
-              {[{ id: 'pix', icon: '📱', label: 'Pix', taxa: 0 }, { id: 'dinheiro', icon: '💵', label: 'Dinheiro', taxa: 0 }, { id: 'debito', icon: '💳', label: 'Débito', taxa: cardFeeDebit }, { id: 'credito', icon: '💳', label: 'Crédito', taxa: cardFeeCredit }].map((p) => (
+              {[{ id: 'pix', icon: Smartphone, label: 'Pix', taxa: 0 }, { id: 'dinheiro', icon: Banknote, label: 'Dinheiro', taxa: 0 }, { id: 'debito', icon: CreditCard, label: 'Débito', taxa: cardFeeDebit }, { id: 'credito', icon: CreditCard, label: 'Crédito', taxa: cardFeeCredit }].map((p) => (
                 <button key={p.id} onClick={() => setF({ ...f, payment: p.id })} className="flex flex-col items-center gap-1.5 rounded-xl py-3 text-[10px] font-semibold transition-all duration-200 border" style={f.payment === p.id ? { borderColor: '#6b3a1f', background: '#6b3a1f', color: '#fff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' } : { borderColor: '#f0f0f0', background: '#f9f9f9', color: '#888' }}>
-                  <span className="text-base">{p.icon}</span>
+                  <p.icon size={16} />
                   <span>{p.label}</span>
                   {p.taxa > 0 && <span className="text-[8px] leading-none opacity-70">+{String(p.taxa).replace('.', ',')}%</span>}
                 </button>
@@ -1252,7 +1263,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
               <input type="number" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Troco para quanto?" value={f.changeFor} onChange={(e) => setF({ ...f, changeFor: e.target.value })} />
               {f.changeFor && parseFloat(f.changeFor.replace(',', '.')) > 0 && (
                 <div className="flex items-center gap-2 mt-2.5 p-2.5 rounded-lg" style={{ background: change >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${change >= 0 ? '#dcfce7' : '#fecaca'}` }}>
-                  <span className="text-sm">{change >= 0 ? '✅' : '❌'}</span>
+                  <span className="text-sm">{change >= 0 ? <Check size={14} className="text-green-600" /> : <X size={14} className="text-red-600" />}</span>
                   <p className="text-xs font-semibold" style={{ color: change >= 0 ? '#16a34a' : '#dc2626' }}>
                     {change >= 0 ? `Troco: ${BRL(change)}` : `Faltam ${BRL(Math.abs(change))}`}
                   </p>
@@ -1265,14 +1276,14 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             <div className="mt-3 p-3.5 rounded-xl bg-gray-50 border border-gray-100">
               {isMesa ? (
                 <div className="flex items-start gap-2">
-                  <span className="text-base">🍽</span>
+                  <Utensils size={16} className="text-green-700" />
                   <p className="text-[11px] leading-snug" style={{ color: '#166534' }}>
                     <b>Mesa:</b> o pagamento é feito no fechamento da conta, no caixa.
                   </p>
                 </div>
               ) : (
                 <div className="flex items-start gap-2">
-                  <span className="text-base">📱</span>
+                  <Smartphone size={16} className="text-green-700" />
                   <p className="text-[11px] leading-snug" style={{ color: '#166534' }}>
                     <b>PIX:</b> ao finalizar, aparece o QR Code com o valor total do pedido para pagar no app do seu banco.
                   </p>
@@ -1288,7 +1299,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
                       ? { background: '#16a34a', color: '#ffffff' }
                       : { background: '#e5e7eb', color: '#374151' }}
                   >
-                    {pixCopied ? '✅ Copiado' : '📋 Copiar'}
+                    {pixCopied ? <span className="inline-flex items-center gap-1"><Check size={12} /> Copiado</span> : <span className="inline-flex items-center gap-1"><ClipboardCopy size={12} /> Copiar</span>}
                   </button>
                 </div>
               )}

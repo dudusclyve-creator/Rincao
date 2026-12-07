@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Check, ClipboardCopy, X } from 'lucide-react';
 import { BRL } from '@/lib/utils';
 import { PixQr } from '@/components/PixQr';
 
@@ -54,7 +55,7 @@ export function PixChargeModal({ charge, onConfirmed, onClose }: {
             <h3 className="text-sm font-black text-white">Pedido #{charge.number}</h3>
             {charge.merchant && <p className="text-[10px] text-gray-400 mt-0.5 truncate">{charge.merchant}</p>}
           </div>
-          <button onClick={onClose} title="Fechar" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white" style={{ background: 'rgba(255,255,255,0.06)' }}>✕</button>
+          <button onClick={onClose} title="Fechar" className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white" style={{ background: 'rgba(255,255,255,0.06)' }}><X size={14} /></button>
         </div>
 
         <p className="text-3xl font-black text-white mt-3">{BRL(Number(charge.total || 0))}</p>
@@ -71,7 +72,9 @@ export function PixChargeModal({ charge, onConfirmed, onClose }: {
 
         <button onClick={copy} className="w-full mt-3 py-2.5 rounded-xl text-xs font-bold transition-all"
           style={copied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>
-          {copied ? '✅ Código copiado' : '📋 Copiar código copia e cola'}
+          <span className="inline-flex items-center justify-center gap-1.5">
+            {copied ? <><Check size={13} /> Código copiado</> : <><ClipboardCopy size={13} /> Copiar código copia e cola</>}
+          </span>
         </button>
 
         <p className="text-[10px] text-gray-500 mt-2 leading-snug">
@@ -83,7 +86,7 @@ export function PixChargeModal({ charge, onConfirmed, onClose }: {
         {!ask ? (
           <button onClick={() => setAsk(true)} className="w-full mt-3 py-2.5 rounded-xl text-xs font-black text-white pdv-btn-hover"
             style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', boxShadow: '0 4px 20px rgba(22,163,74,0.3)' }}>
-            ✅ Já recebi o PIX
+            <span className="inline-flex items-center justify-center gap-1.5"><Check size={14} /> Já recebi o PIX</span>
           </button>
         ) : (
           <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)' }}>

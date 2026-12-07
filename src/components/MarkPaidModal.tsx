@@ -1,14 +1,15 @@
 'use client';
 import { useState } from 'react';
+import { Banknote, CreditCard, Smartphone, X } from 'lucide-react';
 import { BRL } from '@/lib/utils';
 
 // Confirma na mao o pagamento de um pedido (Pedidos e PDV). Sem Mercado Pago,
 // sem webhook e sem taxa: o operador escolhe a forma e o valor entra no caixa.
 const METHODS = [
-  { id: 'dinheiro', label: 'Dinheiro', icon: '💵' },
-  { id: 'pix', label: 'PIX', icon: '📱' },
-  { id: 'debito', label: 'Débito', icon: '💳' },
-  { id: 'credito', label: 'Crédito', icon: '💳' },
+  { id: 'dinheiro', label: 'Dinheiro', icon: <Banknote size={13} /> },
+  { id: 'pix', label: 'PIX', icon: <Smartphone size={13} /> },
+  { id: 'debito', label: 'Débito', icon: <CreditCard size={13} /> },
+  { id: 'credito', label: 'Crédito', icon: <CreditCard size={13} /> },
 ];
 
 export function MarkPaidModal({ order, onDone, onClose }: {
@@ -51,7 +52,7 @@ export function MarkPaidModal({ order, onDone, onClose }: {
             <h3 className="text-sm font-black text-white">Pedido #{order?.number}</h3>
             <p className="text-[10px] text-gray-400 mt-0.5 truncate">{order?.customerName || ''}</p>
           </div>
-          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white" style={{ background: 'rgba(255,255,255,0.06)' }}>✕</button>
+          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white" style={{ background: 'rgba(255,255,255,0.06)' }}><X size={14} /></button>
         </div>
 
         <p className="text-3xl font-black text-white mt-3 text-center">{BRL(value)}</p>

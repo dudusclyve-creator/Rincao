@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
 import { BRL } from '@/lib/utils';
-import { BarChart3, Download, TrendingUp, ShoppingCart, DollarSign, Users, Calendar, Filter } from 'lucide-react';
+import { BarChart3, Download, TrendingUp, ShoppingCart, DollarSign, Users, Calendar, Filter, XCircle } from 'lucide-react';
 
 type Data = {
   summary: { totalOrders: number; activeOrders: number; cancelledOrders: number; revenue: number; avgTicket: number };
@@ -177,10 +177,10 @@ export default function Relatorios() {
       {/* Summary Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
         {[
-          { label: 'Faturamento', value: BRL(data.summary.revenue), icon: '💰', color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
-          { label: 'Pedidos Ativos', value: data.summary.activeOrders, icon: '🛒', color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
-          { label: 'Cancelados', value: data.summary.cancelledOrders, icon: '❌', color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
-          { label: 'Ticket Médio', value: BRL(data.summary.avgTicket), icon: '📊', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
+          { label: 'Faturamento', value: BRL(data.summary.revenue), icon: <DollarSign size={11} />, color: '#22c55e', bg: 'rgba(34,197,94,0.08)' },
+          { label: 'Pedidos Ativos', value: data.summary.activeOrders, icon: <ShoppingCart size={11} />, color: '#3b82f6', bg: 'rgba(59,130,246,0.08)' },
+          { label: 'Cancelados', value: data.summary.cancelledOrders, icon: <XCircle size={11} />, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
+          { label: 'Ticket Médio', value: BRL(data.summary.avgTicket), icon: <BarChart3 size={11} />, color: '#f59e0b', bg: 'rgba(245,158,11,0.08)' },
         ].map((s, i) => (
           <div key={s.label} className="rounded-xl p-3" style={{ background: s.bg, border: `1px solid ${s.color}15`, animation: `slideUp 0.3s ease ${i * 50}ms both` }}>
             <div className="flex items-center gap-1.5 mb-1">

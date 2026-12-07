@@ -2,20 +2,24 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { X } from 'lucide-react';
+import {
+  X, LayoutDashboard, ClipboardList, ShoppingCart, Utensils, ChefHat, Wallet, FileText,
+  UtensilsCrossed, Users, Bike, Package, ShoppingBasket, TrendingUp, Flame, UserCog, Settings,
+  Bell, Link2, AlertTriangle
+} from 'lucide-react';
 import { playMenuClick, preloadSounds, receiptText, printReceiptText, cardFeePctFromOrder } from '@/lib/utils';
 import { can, areaForPath } from '@/lib/roles';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
-const MENU: [string, string, string][] = [
-  ['Dashboard','/admin','📊'],['Pedidos','/admin/pedidos','🧾'],['PDV','/admin/pdv','🛒'],
-  ['Mesas','/admin/mesas','🍽'],['Cozinha','/admin/cozinha','👨‍🍳'],['Caixa','/admin/caixa','💰'],
-  ['Notas','/admin/notas','📄'],
-  ['Cardápio','/admin/produtos','🍔'],['Clientes','/admin/clientes','👥'],
-  ['Entregas','/admin/entregas','🛵'],['Estoque','/admin/estoque','📦'],
-  ['Compras','/admin/compras','🧺'],
-  ['Relatórios','/admin/relatorios','📈'],['Promoções','/admin/promocoes','🔥'],
-  ['Equipe','/admin/equipe','👔'],['Configurações','/admin/configuracoes','⚙'],
+const MENU: [string, string, React.ReactNode][] = [
+  ['Dashboard','/admin',<LayoutDashboard size={16} />],['Pedidos','/admin/pedidos',<ClipboardList size={16} />],['PDV','/admin/pdv',<ShoppingCart size={16} />],
+  ['Mesas','/admin/mesas',<Utensils size={16} />],['Cozinha','/admin/cozinha',<ChefHat size={16} />],['Caixa','/admin/caixa',<Wallet size={16} />],
+  ['Notas','/admin/notas',<FileText size={16} />],
+  ['Cardápio','/admin/produtos',<UtensilsCrossed size={16} />],['Clientes','/admin/clientes',<Users size={16} />],
+  ['Entregas','/admin/entregas',<Bike size={16} />],['Estoque','/admin/estoque',<Package size={16} />],
+  ['Compras','/admin/compras',<ShoppingBasket size={16} />],
+  ['Relatórios','/admin/relatorios',<TrendingUp size={16} />],['Promoções','/admin/promocoes',<Flame size={16} />],
+  ['Equipe','/admin/equipe',<UserCog size={16} />],['Configurações','/admin/configuracoes',<Settings size={16} />],
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -51,8 +55,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const showBrowserNotif = useCallback((order: any) => {
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(`🔔 Pedido #${order.number}`, {
-        body: `${order.customerName} · ${order.type === 'entrega' ? '🛵 Entrega' : order.type === 'mesa' ? '🍽 Mesa' : '📋 Retirada'}`,
+      new Notification(`Pedido #${order.number}`, {
+        body: `${order.customerName} · ${order.type === 'entrega' ? 'Entrega' : order.type === 'mesa' ? 'Mesa' : 'Retirada'}`,
         icon: '/favicon.ico',
         tag: 'novo-pedido',
         requireInteraction: true,
@@ -172,7 +176,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           const maisRecente = erros[erros.length - 1];
           playNotifSound();
           if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification('⚠️ Erro na nota fiscal', { body: maisRecente.text, icon: '/favicon.ico', tag: 'nfe-erro', requireInteraction: true } as any);
+            new Notification('Erro na nota fiscal', { body: maisRecente.text, icon: '/favicon.ico', tag: 'nfe-erro', requireInteraction: true } as any);
           }
           setNfeAlert(maisRecente.text + (erros.length > 1 ? ` (+${erros.length - 1} outro(s) erro(s))` : ''));
           if (nfeTimerRef.current) clearTimeout(nfeTimerRef.current);
@@ -198,12 +202,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-slideDown" style={{ width: 'min(400px, 90vw)' }}>
           <div className="rounded-2xl p-4 flex items-center gap-3" style={{ background: '#1a1520', border: '1px solid rgba(225,29,72,0.4)', boxShadow: '0 10px 40px rgba(225,29,72,0.2), 0 0 20px rgba(225,29,72,0.1)' }}>
             <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(225,29,72,0.15)' }}>
-              <span className="text-lg">🔔</span>
+              <Bell size={18} style={{ color: '#e11d48' }} />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[11px] font-bold" style={{ color: '#e11d48' }}>NOVO PEDIDO #{notif.number}</p>
               <p className="text-[13px] font-bold text-white truncate">{notif.customerName}</p>
-              <p className="text-[10px]" style={{ color: '#8a7a6a' }}>{notif.type === 'entrega' ? '🛵 Entrega' : notif.type === 'mesa' ? '🍽 Mesa' : '📋 Retirada'} · {new Date(notif.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+              <p className="text-[10px]" style={{ color: '#8a7a6a' }}>{notif.type === 'entrega' ? 'Entrega' : notif.type === 'mesa' ? 'Mesa' : 'Retirada'} · {new Date(notif.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
             </div>
             <button onClick={() => setNotif(null)} className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
               <X size={12} />
@@ -216,7 +220,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] animate-slideDown" style={{ width: 'min(440px, 92vw)' }}>
           <div className="rounded-2xl p-4 flex items-center gap-3" style={{ background: '#241016', border: '2px solid #ef4444', boxShadow: '0 10px 40px rgba(239,68,68,0.4), 0 0 24px rgba(239,68,68,0.25)' }}>
             <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(239,68,68,0.2)' }}>
-              <span className="text-xl">🚨</span>
+              <AlertTriangle size={20} style={{ color: '#ef4444' }} />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[13px] font-black" style={{ color: '#ef4444' }}>ERRO NA NOTA FISCAL (NFC-e)</p>
@@ -268,7 +272,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             style={{ background: 'rgba(255,255,255,0.03)', color: '#6b7280', border: '1px solid rgba(255,255,255,0.06)' }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = '#f0e8e0'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.color = '#6b7280'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.06)'; }}>
-            <span className="text-xs">🔗</span>Ver cardápio do cliente
+            <Link2 size={12} /> Ver cardápio do cliente
             <svg className="w-3 h-3 ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
           </a>
         )}
@@ -295,7 +299,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 onMouseEnter={(e) => { if (!active) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#f0e8e0'; }}}
                 onMouseLeave={(e) => { if (!active) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#6b7280'; }}}
               >
-                <span className="text-base shrink-0" style={{ filter: active ? 'none' : 'grayscale(0.3)' }}>{icon}</span>
+                <span className="shrink-0 flex items-center justify-center" style={{ filter: active ? 'none' : 'grayscale(0.3)' }}>{icon}</span>
                 {!collapsed && <span className="text-[13px] truncate">{label}</span>}
                 {active && !collapsed && (
                   <div className="ml-auto w-1.5 h-1.5 rounded-full shrink-0" style={{ background: '#e11d48', boxShadow: '0 0 6px rgba(225,29,72,0.5)' }} />

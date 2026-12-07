@@ -8,7 +8,7 @@ import QRCode from 'qrcode';
 import {
   Users, Plus, Minus, X, Search, ArrowRightLeft, Receipt,
   User, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, CreditCard, Banknote, Smartphone,
-  Check, Trash2, QrCode, Map, LayoutGrid, Pencil, Save, Wand2, Armchair
+  Check, Trash2, QrCode, Map, LayoutGrid, Pencil, Save, Wand2, Armchair, Utensils
 } from 'lucide-react';
 
 const PAYMENT_OPTIONS = [
@@ -118,7 +118,7 @@ function ProductModal({ product, onClose, onAdd }: { product: any; onClose: () =
         <div className="relative h-44 overflow-hidden rounded-t-2xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
           {product.photoUrl
             ? <img src={product.photoUrl} className="w-full h-full object-cover" alt="" />
-            : <div className="w-full h-full flex items-center justify-center text-5xl text-gray-600">🍽</div>}
+            : <div className="w-full h-full flex items-center justify-center text-gray-600"><Utensils size={44} /></div>}
           <div className="absolute inset-0 bg-gradient-to-t from-[#1e1828] via-transparent to-transparent" />
           <button onClick={onClose} className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/15 transition-all">
             <X size={16} />
