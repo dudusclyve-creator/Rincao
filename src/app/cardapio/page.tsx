@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useCart } from '@/lib/store';
-import { BRL, isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, type CartAddon } from '@/lib/utils';
+import { BRL, isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, type CartAddon, type Coords } from '@/lib/utils';
 import { parseAddress as parseAddressText, flattenZones } from '@/lib/address';
 import { PixQr } from '@/components/PixQr';
 import {
@@ -12,6 +13,9 @@ import {
 } from 'lucide-react';
 
 type Product = any;
+
+// mapa do ponto exato: carrega só no navegador
+const MapPinPicker = dynamic(() => import('@/components/MapPinPicker'), { ssr: false, loading: () => null });
 
 const CATEGORY_ICON: Record<string, any> = {
   COMBOS: Sandwich, 'CAIXAS E TÁBUAS': Package, XIS: Sandwich, 'XIS FAMÍLIA': Sandwich, TORRADAS: Cookie,
@@ -75,6 +79,10 @@ export default function CardapioPage() {
   const [deliveryStreet, setDeliveryStreet] = useState('');
   const [deliveryNum, setDeliveryNum] = useState('');
   const [deliveryComp, setDeliveryComp] = useState('');
+  // CEP + ponto exato (mapa). As coordenadas vão junto do pedido.
+  const [deliveryCep, setDeliveryCep] = useState('');
+  const [cepLoading, setCepLoading] = useState(false);
+  const [deliveryCoords, setDeliveryCoords] = useState<Coords | null>(null);
   const cart = useCart();
   const tabsRef = useRef<HTMLDivElement>(null);
   const [deliveryZones, setDeliveryZones] = useState<Record<string, { name: string; fee: number }[]>>(DELIVERY_ZONES_FALLBACK);
@@ -94,10 +102,38 @@ export default function CardapioPage() {
     setAddressText(addr);
     try {
       const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null');
-      const sa = { phone: prev?.phone || '', addressText: addr, deliveryType: id };
+      const sa = { phone: prev?.phone || '', addressText: addr, deliveryType: id, coords: prev?.coords || null, cep: prev?.cep || '' };
       localStorage.setItem('cardapio_saved_address', JSON.stringify(sa));
       setSavedAddress(sa);
     } catch {}
+  };
+
+  // CEP preenche a rua e, quando bate com as áreas de entrega, já deixa o
+  // bairro certo selecionado. Sem CEP o cliente segue preenchendo na mão.
+  const buscarCep = async (valor: string) => {
+    const digits = String(valor || '').replace(/\D/g, '');
+    if (digits.length !== 8) { showToast('CEP incompleto — informe os 8 dígitos', 'warning'); return; }
+    setCepLoading(true);
+    try {
+      const r = await fetch(`/api/cep?cep=${digits}`).then((x) => x.json()).catch(() => null);
+      if (!r || r.error) { showToast(r?.error || 'CEP não encontrado — preencha o endereço manualmente', 'warning'); return; }
+      if (r.street) setDeliveryStreet(titleCase(r.street));
+      const cidade = Object.keys(deliveryZones).find((c) => norm(c) === norm(r.city));
+      if (!cidade) {
+        if (r.city) showToast(`CEP de ${titleCase(r.city)} — fora das áreas de entrega`, 'warning', 5000);
+        return;
+      }
+      const bairro = (deliveryZones[cidade] || []).find((z) => norm(z.name) === norm(r.district));
+      if (bairro) {
+        setDeliveryCity(cidade);
+        setDeliveryBairro(bairro.name);
+        setDeliveryCoords(null);
+      } else {
+        showToast(`Bairro "${r.district || '—'}" não está na lista — escolha o mais próximo`, 'warning', 5000);
+      }
+    } finally {
+      setCepLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -121,6 +157,12 @@ export default function CardapioPage() {
           setAddressText(at);
           setDeliveryType(dt);
         }
+        // ponto exato salvo: o cliente que pediu uma vez já volta com o pino
+        const sc = parsed?.coords;
+        if (sc && Number.isFinite(Number(sc.lat)) && Number.isFinite(Number(sc.lng))) {
+          setDeliveryCoords({ lat: Number(sc.lat), lng: Number(sc.lng) });
+        }
+        if (parsed?.cep) setDeliveryCep(String(parsed.cep));
       }
     } catch {}
   }, []);
@@ -551,7 +593,7 @@ export default function CardapioPage() {
                 <p className="text-[9px] font-semibold tracking-widest mb-2.5 text-gray-400">Qual Sua Cidade?</p>
                 <div className="space-y-1.5">
                   {Object.keys(deliveryZones).map((city) => (
-                    <button key={city} onClick={() => { setDeliveryCity(city); setDeliveryStep(2); }} className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryCity === city ? '#6b3a1f' : '#f9f9f9', color: deliveryCity === city ? '#fff' : '#6b3a1f' }}>
+                    <button key={city} onClick={() => { setDeliveryCity(city); setDeliveryCoords(null); setDeliveryStep(2); }} className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryCity === city ? '#6b3a1f' : '#f9f9f9', color: deliveryCity === city ? '#fff' : '#6b3a1f' }}>
                       <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm" style={{ background: deliveryCity === city ? 'rgba(255,255,255,0.15)' : '#fff' }}><MapPin size={14} /></div>
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-bold">{titleCase(city)}</p>
@@ -571,7 +613,7 @@ export default function CardapioPage() {
                 <p className="text-[9px] font-semibold tracking-widest mb-2.5 text-gray-400">Bairro em {titleCase(deliveryCity)}</p>
                 <div className="space-y-1 max-h-48 overflow-y-auto">
                   {(deliveryZones[deliveryCity] || []).map((z) => (
-                    <button key={z.name} onClick={() => { setDeliveryBairro(z.name); setDeliveryStep(3); }} className="w-full flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryBairro === z.name ? '#6b3a1f' : '#f9f9f9', color: deliveryBairro === z.name ? '#fff' : '#6b3a1f' }}>
+                    <button key={z.name} onClick={() => { setDeliveryBairro(z.name); setDeliveryCoords(null); setDeliveryStep(3); }} className="w-full flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryBairro === z.name ? '#6b3a1f' : '#f9f9f9', color: deliveryBairro === z.name ? '#fff' : '#6b3a1f' }}>
                       <span className="text-[11px] font-bold">{titleCase(z.name)}</span>
                       <span className="text-[10px] font-bold" style={{ opacity: deliveryBairro === z.name ? 0.7 : 0.4 }}>+{BRL(z.fee)}</span>
                     </button>
@@ -586,20 +628,54 @@ export default function CardapioPage() {
                 </button>
                 <p className="text-[9px] font-semibold tracking-widest mb-2.5 text-gray-400">{titleCase(deliveryBairro)}, {titleCase(deliveryCity)}</p>
                 <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <input className="w-32 shrink-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CEP" inputMode="numeric" value={deliveryCep}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/\D/g, '').slice(0, 8);
+                        setDeliveryCep(v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v);
+                      }}
+                      onBlur={() => buscarCep(deliveryCep)} />
+                    <button type="button" onClick={() => buscarCep(deliveryCep)} disabled={cepLoading}
+                      className="shrink-0 rounded-xl px-3 text-[10px] font-bold transition-all hover:brightness-110 active:scale-95 disabled:opacity-50"
+                      style={{ background: 'rgba(107,58,31,0.08)', color: '#6b3a1f', border: '1px solid rgba(107,58,31,0.15)' }}>
+                      {cepLoading ? 'Buscando...' : 'Buscar CEP'}
+                    </button>
+                  </div>
                   <input className="w-full rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Rua *" value={deliveryStreet} onChange={(e) => setDeliveryStreet(e.target.value)} />
                   <div className="flex gap-2">
                     <input className="w-20 shrink-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Número *" value={deliveryNum} onChange={(e) => setDeliveryNum(e.target.value)} />
                     <input className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Complemento" value={deliveryComp} onChange={(e) => setDeliveryComp(e.target.value)} />
                   </div>
                 </div>
+                {/* ponto exato: toque no mapa para marcar a entrada do prédio */}
+                <div className="mt-3">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <p className="text-[9px] font-semibold tracking-widest text-gray-400">Ponto Exato (Opcional)</p>
+                    {deliveryCoords && <span className="text-[9px] font-bold" style={{ color: '#16a34a' }}>Ponto Marcado</span>}
+                  </div>
+                  <MapPinPicker
+                    height={150}
+                    address={`${deliveryStreet || ''}, ${deliveryNum || ''}${deliveryComp ? ' - ' + deliveryComp : ''} - ${deliveryBairro || ''}, ${deliveryCity || ''}`}
+                    street={deliveryStreet}
+                    number={deliveryNum}
+                    district={deliveryBairro}
+                    city={deliveryCity}
+                    value={deliveryCoords}
+                    onChange={(c: Coords) => setDeliveryCoords(c)}
+                  />
+                </div>
                 <button onClick={() => {
-                   if (!deliveryStreet || !deliveryNum) { showToast('Informe rua e número', 'warning'); return; }
-                   const zona = (deliveryZones[deliveryCity] || []).find((z) => z.name === deliveryBairro);
+                   if (!deliveryStreet || !deliveryNum) { showToast('Informe Rua e Número', 'warning'); return; }
                    const fullAddr = `${deliveryStreet}, ${deliveryNum}${deliveryComp ? ' - ' + deliveryComp : ''} - ${deliveryBairro}, ${deliveryCity}`;
                     setAddressText(fullAddr);
-                    try { const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null'); const sa = { phone: prev?.phone || '', addressText: fullAddr, deliveryType: 'entrega' }; localStorage.setItem('cardapio_saved_address', JSON.stringify(sa)); setSavedAddress(sa); } catch {}
+                    try {
+                      const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null');
+                      const sa = { phone: prev?.phone || '', addressText: fullAddr, deliveryType: 'entrega', coords: deliveryCoords || null, cep: deliveryCep || '' };
+                      localStorage.setItem('cardapio_saved_address', JSON.stringify(sa));
+                      setSavedAddress(sa);
+                    } catch {}
                     setAddressOpen(false);
-                }} className="w-full rounded-xl py-2.5 font-bold text-white text-[12px] mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Salvar endereço</button>
+                }} className="w-full rounded-xl py-2.5 font-bold text-white text-[12px] mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Salvar Endereço</button>
               </>)}
             </div>
           )}
@@ -615,8 +691,8 @@ export default function CardapioPage() {
         </button>
       )}
 
-      {cartOpen && <CartDrawer onClose={() => { setCartOpen(false); setCartStep(0); }} onCheckout={() => { setCartOpen(false); setCheckout(true); }} initialStep={cartStep} products={data.products} deliveryType={deliveryType} setDeliveryType={setDeliveryType} addressText={addressText} setAddressText={(v: string) => { setAddressText(v); try { const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null'); const sa = { phone: prev?.phone || '', addressText: v, deliveryType }; localStorage.setItem('cardapio_saved_address', JSON.stringify(sa)); setSavedAddress(sa); } catch {} }} deliveryFee={taxaEntrega} deliveryZones={deliveryZones} applyMode={applyMode} isPickupLabel={isPickupLabel} mesa={mesa} />}
-      {checkout && <CheckoutModal restaurant={R} onClose={() => setCheckout(false)} deliveryType={deliveryType} setDeliveryType={setDeliveryType} deliveryFee={taxaEntrega} addressText={addressText} setAddressText={setAddressText} cart={cart} isPickupLabel={isPickupLabel} deliveryZones={deliveryZones} mesa={mesa} onDefineAddress={() => { setCheckout(false); setCartStep(2); setCartOpen(true); }}       onOrderDone={(order: any) => {
+      {cartOpen && <CartDrawer onClose={() => { setCartOpen(false); setCartStep(0); }} onCheckout={() => { setCartOpen(false); setCheckout(true); }} initialStep={cartStep} products={data.products} deliveryType={deliveryType} setDeliveryType={setDeliveryType} addressText={addressText} setAddressText={(v: string) => { setAddressText(v); try { const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null'); const sa = { phone: prev?.phone || '', addressText: v, deliveryType, coords: deliveryCoords, cep: deliveryCep }; localStorage.setItem('cardapio_saved_address', JSON.stringify(sa)); setSavedAddress(sa); } catch {} }} deliveryFee={taxaEntrega} deliveryZones={deliveryZones} applyMode={applyMode} isPickupLabel={isPickupLabel} mesa={mesa} coords={deliveryCoords} setCoords={setDeliveryCoords} cep={deliveryCep} setCep={setDeliveryCep} />}
+      {checkout && <CheckoutModal restaurant={R} onClose={() => setCheckout(false)} deliveryType={deliveryType} setDeliveryType={setDeliveryType} deliveryFee={taxaEntrega} addressText={addressText} setAddressText={setAddressText} coords={deliveryCoords} cart={cart} isPickupLabel={isPickupLabel} deliveryZones={deliveryZones} mesa={mesa} onDefineAddress={() => { setCheckout(false); setCartStep(2); setCartOpen(true); }}       onOrderDone={(order: any) => {
         try {
           const lo = { number: order.number, date: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), total: cart.subtotal, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, note: i.note, addons: i.addons })) };
           localStorage.setItem('cardapio_last_order', JSON.stringify(lo));
@@ -624,7 +700,7 @@ export default function CardapioPage() {
           setHideRepeat(false);
           const phoneDigits = String(order.customerPhone || '').replace(/\D/g, '');
           if (phoneDigits.length >= 8 && addressText && !mesa) {
-            const sa = { phone: phoneDigits, addressText, deliveryType };
+            const sa = { phone: phoneDigits, addressText, deliveryType, coords: deliveryCoords, cep: deliveryCep };
             localStorage.setItem('cardapio_saved_address', JSON.stringify(sa));
             setSavedAddress(sa);
           }
@@ -785,7 +861,39 @@ function CartDrawer(props: any) {
   const [num, setNum] = useState('');
   const [comp, setComp] = useState('');
   const [addrWarn, setAddrWarn] = useState(false);
+  const [cepLoading, setCepLoading] = useState(false);
+  const coords: Coords | null = props.coords || null;
+  const setCoords = props.setCoords || (() => {});
+  const cep: string = props.cep || '';
+  const setCep = props.setCep || (() => {});
   const addrRef = useRef<HTMLDivElement | null>(null);
+
+  // CEP preenche a rua e seleciona o bairro quando ele existe nas áreas.
+  const buscarCep = async () => {
+    const digits = String(cep || '').replace(/\D/g, '');
+    if (digits.length !== 8) { showToast('CEP incompleto — informe os 8 dígitos', 'warning'); return; }
+    setCepLoading(true);
+    try {
+      const r = await fetch(`/api/cep?cep=${digits}`).then((x) => x.json()).catch(() => null);
+      if (!r || r.error) { showToast(r?.error || 'CEP não encontrado — preencha o endereço manualmente', 'warning'); return; }
+      if (r.street) setStreet(titleCase(r.street));
+      const cityKey = Object.keys(deliveryZones).find((c) => norm(c) === norm(r.city));
+      if (!cityKey) {
+        if (r.city) showToast(`CEP de ${titleCase(r.city)} — fora das áreas de entrega`, 'warning', 5000);
+        return;
+      }
+      const zone = (deliveryZones[cityKey] || []).find((z) => norm(z.name) === norm(r.district));
+      if (zone) {
+        setCity(cityKey);
+        setBairro(zone.name);
+        setCoords(null);
+      } else {
+        showToast(`Bairro "${r.district || '—'}" não está na lista — escolha o mais próximo`, 'warning', 5000);
+      }
+    } finally {
+      setCepLoading(false);
+    }
+  };
 
   // ao abrir o formulário de endereço, rola a gaveta até ele (fica visível no celular)
   useEffect(() => {
@@ -883,10 +991,39 @@ function CartDrawer(props: any) {
                   </select>
                 </label>
 
+                <div className="flex gap-2">
+                  <input className="w-32 shrink-0 rounded-lg px-2.5 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="CEP" inputMode="numeric" value={cep}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/\D/g, '').slice(0, 8);
+                      setCep(v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v);
+                    }}
+                    onBlur={buscarCep} />
+                  <button type="button" onClick={buscarCep} disabled={cepLoading}
+                    className="shrink-0 rounded-lg px-2.5 text-[10px] font-bold transition-all active:scale-95 disabled:opacity-50"
+                    style={{ border: '1px solid #e8e0d8', background: '#f7f1ea', color: '#6b3a1f' }}>
+                    {cepLoading ? 'Buscando...' : 'Buscar CEP'}
+                  </button>
+                </div>
                 <input className="w-full rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Rua *" value={street} onChange={(e) => setStreet(e.target.value)} />
                 <div className="flex gap-2">
                   <input className="w-20 shrink-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Nº *" value={num} onChange={(e) => setNum(e.target.value)} />
                   <input className="flex-1 min-w-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Compl." value={comp} onChange={(e) => setComp(e.target.value)} />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Ponto Exato (Opcional)</span>
+                    {coords && <span className="text-[9px] font-bold" style={{ color: '#16a34a' }}>Ponto Marcado</span>}
+                  </div>
+                  <MapPinPicker
+                    height={140}
+                    address={`${street || ''}, ${num || ''}${comp ? ' - ' + comp : ''} - ${bairro || ''}, ${city || ''}`}
+                    street={street}
+                    number={num}
+                    district={bairro}
+                    city={city}
+                    value={coords}
+                    onChange={(c: Coords) => setCoords(c)}
+                  />
                 </div>
                 {city && bairro && (
                   <p className="text-[10px] font-bold" style={{ color: '#6b3a1f' }}>
@@ -939,7 +1076,7 @@ function CartDrawer(props: any) {
 }
 
 /* ======================== CHECKOUT ======================== */
-function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, deliveryFee, addressText, setAddressText, onOrderDone, savedAddress, isPickupLabel, onDefineAddress, deliveryZones, mesa }: any) {
+function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, deliveryFee, addressText, setAddressText, coords, onOrderDone, savedAddress, isPickupLabel, onDefineAddress, deliveryZones, mesa }: any) {
   const cart = useCart();
   const [f, setF] = useState({ name: '', phone: '', cpf: '', payment: 'pix', changeFor: '' });
   const [done, setDone] = useState<any>(null);
@@ -1076,6 +1213,10 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     }
     setSubmitting(true);
     try {
+    // ponto exato vai junto da observação: "GPS lat,lng". O motoboy abre o
+    // link no Maps e a cozinha vê no cupom, sem coluna nova no banco.
+    const orderCoords = deliveryType === 'entrega' && coords ? coords : null;
+    const orderNote = [cart.note, orderCoords ? `GPS ${formatCoords(orderCoords)}` : ''].filter(Boolean).join(' | ');
     const order = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       customerName: f.name, customerPhone: f.phone, customerCpf: (deliveryType !== 'entrega' && !emitNota) ? '' : f.cpf,
       street: deliveryType === 'entrega' ? addr.street : '', number: deliveryType === 'entrega' ? addr.number : '',
@@ -1084,7 +1225,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
       type: isMesa ? 'mesa' : deliveryType, payment: f.payment, changeFor: f.changeFor || null,
       tableId: isMesa ? mesa.id : undefined,
       subtotal: cart.subtotal, deliveryFee: fee, discount: 0, cardFee,
-      note: cart.note, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons, note: i.note })),
+      note: orderNote, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons, note: i.note })),
       emitRequested: deliveryType === 'entrega' || emitNota,
     })}).then((r) => r.json());
     // pedido recusado (produto esgotou, caixa fechado, etc.): avisa em vez de
@@ -1093,10 +1234,10 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
       showToast(order?.error || 'Não foi possível finalizar o pedido. Tente de novo.', 'warning');
       return;
     }
-    const doneOrder = { ...order, addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
+    const doneOrder = { ...order, coords: orderCoords, note: orderNote, addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
     // PIX automatico (Mercado Pago): abre o QR com o valor e so mostra "pedido
     // feito" depois que o banco confirmar
-    if (order?.pixPending) { await startPix(order); return; }
+    if (order?.pixPending) { await startPix({ ...order, coords: orderCoords }); return; }
     // PIX pela chave da loja (sem Mercado Pago): mostra o QR com o valor,
     // inclusive nos pedidos de entrega. Mesa continua pagando no fechamento.
     if (f.payment === 'pix' && !isMesa) {
@@ -1187,7 +1328,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
         name: titleCase(it.name),
         addons: JSON.parse(it.addonsJson || '[]').map((a: any) => ({ ...a, name: titleCase(a.name) })),
       })),
-      note: done.note, addressText: done.addressText, payment: done.payment,
+      note: done.note, addressText: done.addressText, payment: done.payment, coords: done.coords,
       subtotal: done.subtotal, deliveryFee: done.deliveryFee, discount: done.discount, total: done.total, cardFee: done.cardFee,
     });
     return (
@@ -1196,8 +1337,18 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
           <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto bg-green-50"><CheckCircle2 size={26} className="text-green-600" /></div>
           <h2 className="text-xl font-bold text-gray-900 mt-3">Pedido #{done.number}!</h2>
           <p className="text-xs mt-1 text-gray-400">Total {BRL(done.total)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
+          {done.coords && (
+            <p className="text-[10px] mt-1.5 font-bold inline-flex items-center gap-1" style={{ color: '#16a34a' }}>
+              <MapPin size={11} /> Ponto Exato Registrado para o Motoboy
+            </p>
+          )}
           <pre className="text-left text-[10px] rounded-xl p-3 mt-3 whitespace-pre-wrap max-h-48 overflow-y-auto font-mono bg-gray-50 border border-gray-100 text-gray-700">{msg}</pre>
           <button onClick={() => openWhatsApp(restaurant.whatsapp, msg)} className="block w-full rounded-xl py-3 font-bold text-white text-xs mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Enviar no WhatsApp</button>
+          {done.coords && deliveryType === 'entrega' && (
+            <a href={mapsRouteLink(done.addressText, done.coords)} target="_blank" rel="noreferrer" className="block w-full rounded-xl py-3 font-bold text-xs mt-2 text-center transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#f3f4f6', color: '#3a2010', border: '1px solid #e5e7eb' }}>
+              Abrir Localização no Maps
+            </a>
+          )}
           <button onClick={() => { cart.clear(); onClose(); }} className="w-full text-[11px] mt-2 text-gray-400 hover:text-gray-600 transition-colors">Voltar ao Cardápio</button>
         </div>
       </div>

@@ -19,6 +19,8 @@ const PUBLIC_GET = [
   '/api/menu',
   '/api/settings',
   '/api/delivery-areas',
+  // CEP do cliente no cardápio (consulta ViaCEP)
+  '/api/cep',
   '/api/image',
   // o cardapio aberto pelo QR da mesa precisa saber qual mesa e
   '/api/tables',

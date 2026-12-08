@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { printReceiptText } from '@/lib/utils';
 
 const DAYS = [
   { key: 'dom', label: 'Dom' }, { key: 'seg', label: 'Seg' }, { key: 'ter', label: 'Ter' },
@@ -26,6 +27,21 @@ export default function Config() {
   }, []);
 
   const set = (k: string, v: any) => setR({ ...r, [k]: v });
+
+  // via curta para conferir a impressora; se ela estiver offline, o app avisa
+  // e nao deixa a via presa na fila de reimpressao
+  const testarImpressao = () => {
+    const texto = [
+      'TESTE DE IMPRESSAO',
+      '',
+      String(r?.name || 'Rincão Lanches'),
+      new Date().toLocaleString('pt-BR'),
+      '',
+      'Se esta via saiu, a impressora',
+      'esta pronta para os pedidos.',
+    ].join('\n');
+    printReceiptText(texto, r?.printerWidth === '58mm' ? '58mm' : '80mm', { teste: true });
+  };
 
   const parseHours = () => {
     try { return JSON.parse(r.hoursJson || '{}'); } catch { return {}; }
@@ -319,7 +335,15 @@ export default function Config() {
           </div>
           <div>
             <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Nome da impressora</label>
-            <input className="input w-full" value={r.printerName || ''} onChange={(e) => set('printerName', e.target.value)} />
+            <div className="flex gap-2">
+              <input className="input flex-1 min-w-0" value={r.printerName || ''} onChange={(e) => set('printerName', e.target.value)} />
+              <button type="button" onClick={testarImpressao}
+                className="shrink-0 flex items-center gap-1.5 px-3 rounded-lg text-[10px] font-bold transition-all hover:brightness-110 active:scale-95"
+                style={{ background: 'rgba(168,85,247,0.15)', color: '#c4b5fd', border: '1px solid rgba(168,85,247,0.3)' }}>
+                <Printer size={12} /> Testar
+              </button>
+            </div>
+            <p className="text-[9px] mt-1 text-gray-600">Precisa ser igual ao nome da impressora no Windows.</p>
           </div>
           <div>
             <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Largura</label>

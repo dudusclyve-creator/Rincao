@@ -139,6 +139,10 @@ function colherCupom(wc) {
     "    if (!textos.length && document.body) textos.push(document.body.innerText || '');",
     "    var img = document.getElementById('logo');",
     "    var logo = (img && img.getAttribute('src')) || '';",
+    // numero do pedido: vai junto no aviso se a impressora estiver offline
+    "    var pedido = (document.body && document.body.getAttribute('data-pedido')) || '';",
+    // via de teste da tela de configuracoes: nao entra na fila de reimpressao
+    "    var teste = (document.body && document.body.getAttribute('data-teste')) === '1';",
     // cupom do DANFE: traz a fonte desejada (1x1) e o conteudo do QR Code, que a
     // impressora desenha sozinha. A imagem do QR fica de reserva.
     "    var qr = ''; var fonte = '';",
@@ -148,8 +152,8 @@ function colherCupom(wc) {
     "    }",
     "    var imgQr = document.getElementById('nfe-qr');",
     "    var qrImagem = (imgQr && imgQr.getAttribute('src')) || '';",
-    "    return { textos: textos, logo: logo, qr: qr, fonte: fonte, qrImagem: qrImagem };",
-    "  } catch (e) { return { textos: [], logo: '', qr: '', fonte: '', qrImagem: '', erro: String(e) }; }",
+    "    return { textos: textos, logo: logo, pedido: pedido, teste: teste, qr: qr, fonte: fonte, qrImagem: qrImagem };",
+    "  } catch (e) { return { textos: [], logo: '', pedido: '', teste: false, qr: '', fonte: '', qrImagem: '', erro: String(e) }; }",
     "})()",
   ].join("\n");
   return wc.executeJavaScript(script);
@@ -326,6 +330,52 @@ function imprimirDocumento(wc) {
   }
 }
 
+// Estado real da impressora no Windows: desligada, sem papel, fila travada.
+// Consulta antes de cada envio para nao "imprimir no vazio" quando a termica
+// esta fora do ar (o spooler aceita o trabalho e ele fica preso na fila).
+function statusImpressora(nome) {
+  const alvo = String(nome || "").trim();
+  try {
+    const esc = alvo.replace(/'/g, "''");
+    const script = [
+      `$nome = '${esc}'`,
+      `if ([string]::IsNullOrWhiteSpace($nome)) { $d = Get-CimInstance Win32_Printer -Filter "Default=TRUE" -ErrorAction SilentlyContinue | Select-Object -First 1; if ($d) { $nome = $d.Name } }`,
+      `if ([string]::IsNullOrWhiteSpace($nome)) { Write-Output '{"ok":false,"erro":"sem impressora padrao"}'; exit }`,
+      `$p = Get-Printer -Name $nome -ErrorAction SilentlyContinue`,
+      `if (-not $p) { Write-Output '{"ok":false,"erro":"nao instalada no Windows"}'; exit }`,
+      `$travados = @(Get-PrintJob -PrinterName $nome -ErrorAction SilentlyContinue | Where-Object { $_.JobStatus -match 'Error|Blocked|Offline|Paper' }).Count`,
+      `[pscustomobject]@{ ok=$true; nome=$p.Name; status=[string]$p.PrinterStatus; offline=[bool]$p.WorkOffline; fila=[int]$p.JobCount; travados=[int]$travados } | ConvertTo-Json -Compress`,
+    ].join("; ");
+    const saida = execFileSync(
+      "powershell",
+      ["-NoProfile", "-NonInteractive", "-Command", script],
+      { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }
+    ).toString().trim();
+    const linha = saida.split(/\r?\n/).filter(Boolean).pop() || "";
+    return JSON.parse(linha);
+  } catch (e) {
+    return { ok: false, erro: "nao consegui consultar a impressora" };
+  }
+}
+
+// Traduz o estado em um motivo curto; vazio = pode imprimir.
+function problemaImpressora(st) {
+  if (!st) return "";
+  if (!st.ok) {
+    const erro = String(st.erro || "");
+    // sem impressora de verdade: bloqueia. Falha da consulta (PowerShell sem
+    // permissao, por exemplo): deixa o spooler decidir, para nao travar tudo.
+    if (/sem impressora|nao instalada/i.test(erro)) return erro;
+    return "";
+  }
+  if (st.offline) return "offline";
+  const s = String(st.status || "").toLowerCase();
+  if (/offline|error|paused|not ?available|paper|jam|door|toner/.test(s)) {
+    return "com problema (" + st.status + ")";
+  }
+  return "";
+}
+
 async function imprimirEfechar(wc) {
   const win = BrowserWindow.fromWebContents(wc);
 
@@ -371,9 +421,30 @@ async function imprimirEfechar(wc) {
     ", fonte " + (fonte || appEnv.PRINT_FONTE || "2x1") + " -> " + destino
   );
 
-  const r = await enviarParaImpressora(textos.join("\f"), logo, { fonte: fonte, qr: qr, qrFile: qrFile });
-  if (r.ok) console.log("[print] ok: " + r.saida);
-  else console.error("[print] falhou: " + r.saida);
+  // confere a impressora antes de mandar: se estiver desligada, sem papel ou
+  // com trabalho travado, nao imprime e avisa o painel para reimprimir depois
+  const alvo = impressoraAlvo();
+  const problema = problemaImpressora(statusImpressora(alvo));
+  let falhou = !!problema;
+  if (problema) {
+    console.error("[print] bloqueado (" + (alvo || "padrao") + "): " + problema);
+  } else {
+    const r = await enviarParaImpressora(textos.join("\f"), logo, { fonte: fonte, qr: qr, qrFile: qrFile });
+    if (r.ok) console.log("[print] ok: " + r.saida);
+    else { falhou = true; console.error("[print] falhou: " + r.saida); }
+  }
+
+  if (falhou && mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send("print-falhou", {
+        pedido: String((cupom && cupom.pedido) || ""),
+        teste: !!(cupom && cupom.teste),
+        motivo: problema || "falha ao enviar para a impressora",
+        paginas: textos,
+        fonte: fonte,
+      });
+    } catch (e) {}
+  }
 
   fechar();
 }
@@ -432,6 +503,8 @@ async function abrirWhatsApp(phone, text) {
 
 ipcMain.handle("open-whatsapp", (_e, dados) => abrirWhatsApp(dados && dados.phone, dados && dados.text));
 ipcMain.handle("whatsapp-desktop", () => whatsappDesktopInstalled());
+// estado da impressora (offline, sem papel, fila travada) para o painel
+ipcMain.handle("printer-status", (_e, dados) => statusImpressora(dados && dados.name));
 
 function setupWindowOpenHandler(contents) {
   contents.setWindowOpenHandler(({ url }) => {

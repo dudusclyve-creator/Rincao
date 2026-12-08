@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel } from '@/lib/utils';
+import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer } from 'lucide-react';
@@ -121,6 +121,9 @@ function payToString(parts: { method: string; amount: number }[]): string {
 
 function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
+  // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
+  const orderCoords = coordsFromNote(o.note);
+  const obsSemGps = String(o.note || '').replace(/\s*\|\s*GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+/i, '').replace(/^GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+$/i, '').trim();
   const typeBadge = TYPE_BADGE[orderType];
   const isEnded = o.status === 'concluido' || o.status === 'cancelado';
   const endTimeMs = o.endedAt ? new Date(o.endedAt).getTime() : Date.now();
@@ -238,10 +241,17 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             })}
             {o.addressText && (
               <div className="flex items-start gap-1 mt-2 pt-2 text-[10px] text-gray-400 border-t border-gray-700">
-                <MapPin size={10} className="shrink-0 mt-0.5" /> {o.addressText}
+                <MapPin size={10} className="shrink-0 mt-0.5" /> <span className="min-w-0 break-words">{o.addressText}</span>
+                {orderType === 'entrega' && (
+                  <a href={mapsRouteLink(o.addressText, orderCoords)} target="_blank" rel="noreferrer"
+                    className="ml-auto shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold text-[9px] transition-all hover:brightness-125"
+                    style={{ background: 'rgba(59,130,246,0.15)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.3)' }}>
+                    {orderCoords ? 'Ponto Exato' : 'Mapa'}
+                  </a>
+                )}
               </div>
             )}
-            {o.note && <p className="text-[10px] italic text-gray-400 mt-1">obs: {o.note}</p>}
+            {obsSemGps && <p className="text-[10px] italic text-gray-400 mt-1">obs: {obsSemGps}</p>}
             {o.driver && (() => {
               const motoboy = (o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim();
               return (
@@ -550,7 +560,7 @@ export default function Pedidos() {
     for (const p of pages) {
       await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p, printer: 'Padrao' }) }).catch(() => {});
     }
-    printReceiptText(pages);
+    printReceiptText(pages, '80mm', { orderId: o.number });
   };
 
   const escapeHtml = (s: any) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));

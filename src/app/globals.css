@@ -15,6 +15,64 @@ body { @apply text-neutral-900 antialiased; background: #0f0c14; color: #f0e8e0;
   font-display: swap;
 }
 .font-menu { font-family: 'Inter Var', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+
+/* Mapa do ponto exato de entrega (Leaflet) — tema escuro */
+@keyframes mapExpandIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.map-expand-in { animation: mapExpandIn 0.22s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.leaflet-container { background: #0d0d0d !important; font-family: inherit; }
+.leaflet-control-attribution {
+  background: rgba(0, 0, 0, 0.55) !important;
+  color: rgba(255, 255, 255, 0.55) !important;
+  font-size: 8px !important;
+  line-height: 1.25 !important;
+  padding: 1px 4px !important;
+}
+.leaflet-control-attribution a { color: rgba(255, 255, 255, 0.72) !important; }
+.leaflet-bar { border: 1px solid rgba(255, 255, 255, 0.14) !important; box-shadow: none !important; }
+.leaflet-bar a, .leaflet-bar a:hover {
+  background: #1b1b1b !important;
+  color: #f5f5f5 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+}
+.leaflet-bar a:hover { background: #262626 !important; }
+.map-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.75); }
+.map-pin-picker { background: transparent; border: 0; }
+/* pino do ponto de entrega: menor, preto e branco (sem cores que destoem do tema) */
+.map-pin { position: relative; width: 22px; height: 22px; }
+.map-pin-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.38);
+  animation: mapPinPulse 2.2s ease-out infinite;
+}
+.map-pin-body {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #ef4444;
+  border: 2px solid #ffffff;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(239, 68, 68, 0.35);
+}
+.map-pin-body i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+@keyframes mapPinPulse {
+  0%   { transform: scale(0.6); opacity: 0.55; }
+  70%  { transform: scale(1.6); opacity: 0; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
 .card { @apply rounded-2xl; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); }
 .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.98]; }
 .btn-primary { @apply btn text-white; background: linear-gradient(135deg, #e11d48, #be123c); }

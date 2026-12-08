@@ -1,6 +1,24 @@
 export const BRL = (v: number) =>
   (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+// Ponto exato da entrega (mapa). Coordenadas ficam no pedido como "GPS lat,lng"
+// dentro da observação, assim o motoboy abre o ponto sem depender de string.
+export type Coords = { lat: number; lng: number };
+export const formatCoords = (c: Coords) => `${Number(c.lat).toFixed(6)},${Number(c.lng).toFixed(6)}`;
+// Extrai o "GPS lat,lng" gravado na observação do pedido (null quando não tem).
+export function coordsFromNote(note?: string | null): Coords | null {
+  const m = String(note || '').match(/GPS\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/i);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+// Link do Google Maps: usa o ponto exato quando existe, senão o endereço digitado.
+export const mapsRouteLink = (destination?: string | null, coords?: Coords | null) => {
+  const q = coords ? formatCoords(coords) : String(destination || '').trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+};
+
 // Busca sem frescura: ignora acento e maiúscula/minúscula.
 // "xin" acha "Xis", "calabresa" acha "Calabrêsa", "pao" acha "Pão".
 export const norm = (s: any) =>
@@ -131,6 +149,7 @@ export function buildWhatsMessage(o: {
   items: { qty: number; name: string; addons: CartAddon[] }[];
   note: string; addressText: string; payment: string;
   subtotal: number; deliveryFee: number; discount: number; total: number; cardFee?: number;
+  coords?: Coords | null;
 }) {
   const L: string[] = [];
   L.push(`*NOVO PEDIDO #${o.number}*`);
@@ -147,6 +166,7 @@ export function buildWhatsMessage(o: {
   if (o.note) { L.push('*OBSERVAÇÃO:*'); L.push(o.note); L.push(''); }
   L.push('*ENTREGA:*');
   L.push(o.addressText || 'Retirada / consumo no local');
+  if (o.coords) L.push(`Ponto exato: ${mapsRouteLink(o.addressText, o.coords)}`);
   L.push('');
   L.push(`*PAGAMENTO:* ${o.payment.toUpperCase()}`);
   L.push('');
@@ -504,7 +524,9 @@ export function printReceiptText(
   text: string | string[],
   width: '58mm' | '80mm' = '80mm',
   // fonte usada na termica (o app le o data-fonte da 1a via). 2x2 = letra grande.
-  opts: { fonte?: '1x1' | '2x1' | '1x2' | '2x2' } = {},
+  // orderId: vai no aviso se a impressora estiver offline (fila de reimpressao).
+  // teste: via de teste das configuracoes; nao entra na fila.
+  opts: { fonte?: '1x1' | '2x1' | '1x2' | '2x2'; orderId?: number | string; teste?: boolean } = {},
 ) {
   try {
     const pages = Array.isArray(text) ? text : [text];
@@ -512,23 +534,17 @@ export function printReceiptText(
     const alta = fonte.endsWith('2');
     const w = window.open('', '_blank', 'width=420,height=700');
     if (!w) return;
-    // a ultima linha do cupom ("PEDIDO #123") sai grande e centralizada tambem
-    // no navegador. Na impressora termica quem faz isso e o scripts/rawprint.ps1
-    // (o texto continua sendo "PEDIDO #123", so muda o visual aqui).
-    const marcarPedido = (p: string) => {
-      const linhas = p.split('\n');
-      for (let i = linhas.length - 1; i >= 0; i--) {
-        const t = linhas[i].trim();
-        if (!t) continue;
-        if (/^PEDIDO\s*#?\s*\d+$/i.test(t)) linhas[i] = `<span class="pedido">${t}</span>`;
-        break;
-      }
-      return linhas.join('\n');
-    };
+    // a linha "PEDIDO #123" sai grande e centralizada tambem no navegador. Na
+    // impressora termica quem faz isso e o scripts/rawprint.ps1 (o texto
+    // continua sendo "PEDIDO #123", so muda o visual aqui).
+    const marcarPedido = (p: string) => p.split('\n').map((l) => {
+      const t = l.trim();
+      return /^PEDIDO\s*#?\s*\d+$/i.test(t) ? `<span class="pedido">${t}</span>` : l;
+    }).join('\n');
     // troca as marcas de fonte do cupom por trechos menores no navegador
     const trocarFonte = (p: string) => p
-      .replace(/^[ \t]*\[\[FONTE:1\]\][ \t]*\r?\n/gm, '<span class="miudo">')
-      .replace(/^[ \t]*\[\[FONTE:2\]\][ \t]*\r?\n/gm, '</span>');
+      .replace(/^[ \t]*\[\[FONTE:1\]\][ \t]*(?:\r?\n|$)/gm, '<span class="miudo">')
+      .replace(/^[ \t]*\[\[FONTE:2\]\][ \t]*(?:\r?\n|$)/gm, '</span>');
     const pagesHtml = pages.map((p, i) =>
       `<div class="pg"${i < pages.length - 1 ? ' style="page-break-after: always;"' : ''}><pre class="receipt${alta ? ' alta' : ''}"${fonte ? ` data-fonte="${fonte}"` : ''}>${marcarPedido(trocarFonte(p))}</pre></div>`
     ).join('\n');
@@ -573,7 +589,7 @@ export function printReceiptText(
     div.pg { margin-bottom: 14px; }
   }
 </style></head>
-<body>
+<body${opts.orderId ? ` data-pedido="${String(opts.orderId).replace(/"/g, '&quot;')}"` : ''}${opts.teste ? ' data-teste="1"' : ''}>
 <div class="logobox"><img id="logo" alt="" /></div>
 ${pagesHtml}
 </body></html>`);

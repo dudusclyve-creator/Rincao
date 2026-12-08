@@ -5,11 +5,15 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X, LayoutDashboard, ClipboardList, ShoppingCart, Utensils, ChefHat, Wallet, FileText,
   UtensilsCrossed, Users, Bike, Package, ShoppingBasket, TrendingUp, Flame, UserCog, Settings,
-  Bell, Link2, AlertTriangle
+  Bell, Link2, AlertTriangle, Printer
 } from 'lucide-react';
-import { playMenuClick, preloadSounds, receiptText, printReceiptText, cardFeePctFromOrder } from '@/lib/utils';
+import { playMenuClick, preloadSounds, receiptText, printReceiptText, cardFeePctFromOrder, showToast } from '@/lib/utils';
 import { can, areaForPath } from '@/lib/roles';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import {
+  lerPendentes, adicionarPendente, removerPendente, limparPendentes, aoMudarPendentes,
+  statusDaImpressora, problemaDaImpressora, type Pendente,
+} from '@/lib/printer-health';
 
 const MENU: [string, string, React.ReactNode][] = [
   ['Dashboard','/admin',<LayoutDashboard size={16} />],['Pedidos','/admin/pedidos',<ClipboardList size={16} />],['PDV','/admin/pdv',<ShoppingCart size={16} />],
@@ -38,6 +42,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const printingOrders = useRef<Set<string>>(new Set());
   const settingsRef = useRef<any>(null);
   const mountedAt = useRef(Date.now());
+  // impressao que nao saiu (impressora offline/sem papel) fica numa fila aqui
+  const [pendentes, setPendentes] = useState<Pendente[]>([]);
+  const autoTentativas = useRef<Record<string, number>>({});
 
   useEffect(() => {
     fetch('/api/auth/me').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.role) setRole(d.role); }).catch(() => {});
@@ -109,9 +116,62 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       for (const p of pages) {
         await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p, printer: 'Padrao' }) }).catch(() => {});
       }
-      printReceiptText(pages);
+      printReceiptText(pages, '80mm', { orderId: order.number });
     } catch {}
   }, []);
+
+  // Fila de impressao que nao saiu: escuta o aviso do Electron, guarda no
+  // localStorage e deixa reimprimir quando a impressora voltar.
+  useEffect(() => {
+    const sincronizar = () => setPendentes(lerPendentes());
+    sincronizar();
+    const parar = aoMudarPendentes(sincronizar);
+    const api = typeof window !== 'undefined' ? (window as any).rincao : null;
+    const pararAviso = api?.onPrintFalhou?.((dados: any) => {
+      const pedido = String(dados?.pedido || '');
+      const motivo = String(dados?.motivo || 'offline');
+      // via de teste de Configuracoes: so avisa, nao entra na fila
+      if (dados?.teste) {
+        showToast(`Teste não imprimiu (${motivo})`, 'error', 6000);
+        return;
+      }
+      adicionarPendente({ pedido, motivo, pages: dados?.paginas || [], fonte: dados?.fonte });
+      showToast(pedido ? `Pedido #${pedido} não imprimiu (${motivo})` : `Impressão não saiu (${motivo})`, 'error', 8000);
+    });
+    return () => {
+      parar();
+      if (typeof pararAviso === 'function') pararAviso();
+    };
+  }, []);
+
+  const reimprimirPendentes = useCallback(async (automatico = false) => {
+    const lista = lerPendentes();
+    if (!lista.length) return;
+    let enviados = 0;
+    let presos = 0;
+    for (const p of lista) {
+      if (automatico && (autoTentativas.current[p.id] || 0) >= 3) { presos++; continue; }
+      const problema = problemaDaImpressora(await statusDaImpressora());
+      if (problema) { presos++; continue; }
+      autoTentativas.current[p.id] = (autoTentativas.current[p.id] || 0) + 1;
+      removerPendente(p.id);
+      printReceiptText(p.pages, '80mm', { orderId: p.pedido || undefined, fonte: (p.fonte as any) || undefined });
+      enviados++;
+    }
+    if (!automatico) {
+      if (enviados) showToast(`${enviados} impressão(ões) reenviada(s)`, 'success');
+      if (presos) showToast(`Impressora ainda indisponível — ${presos} na fila`, 'error', 6000);
+    }
+  }, []);
+
+  // tenta sozinho de vez em quando: se a termica voltar, o que ficou preso sai
+  useEffect(() => {
+    if (typeof window === 'undefined' || !(window as any).rincao) return;
+    const t = setInterval(() => {
+      if (lerPendentes().length) reimprimirPendentes(true);
+    }, 60000);
+    return () => clearInterval(t);
+  }, [reimprimirPendentes]);
 
   useEffect(() => {
     preloadSounds();
@@ -349,7 +409,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </Link>
           ))}
         </div>
-        <main className="p-4 md:p-6"><ErrorBoundary>{children}</ErrorBoundary></main>
+        <main className="p-4 md:p-6">
+          {pendentes.length > 0 && (
+            <div className="mb-3 rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] no-print" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#fecaca' }}>
+              <Printer size={14} style={{ color: '#f87171' }} />
+              <span className="font-bold">{pendentes.length} impressão(ões) não saíram</span>
+              <span className="min-w-0" style={{ color: '#fca5a5' }}>
+                {pendentes.slice(0, 3).map((p) => `${p.pedido ? '#' + p.pedido : 'cupom'}${p.motivo ? ' (' + p.motivo + ')' : ''}`).join(' • ')}
+                {pendentes.length > 3 ? ` +${pendentes.length - 3}` : ''}
+              </span>
+              <div className="ml-auto flex items-center gap-2">
+                <button onClick={() => reimprimirPendentes()} className="rounded-lg px-2.5 py-1 font-bold text-white transition-all hover:brightness-110" style={{ background: '#ef4444' }}>
+                  Reimprimir
+                </button>
+                <button onClick={() => limparPendentes()} className="rounded-lg px-2.5 py-1 font-bold transition-all hover:brightness-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#fca5a5' }}>
+                  Descartar
+                </button>
+              </div>
+            </div>
+          )}
+          <ErrorBoundary>{children}</ErrorBoundary>
+        </main>
       </div>
     </div>
   );

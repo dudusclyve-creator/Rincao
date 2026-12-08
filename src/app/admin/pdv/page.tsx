@@ -727,7 +727,7 @@ export default function PDV() {
     for (const p of pages) {
       fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p, printer: 'Padrao' }) }).catch(() => {});
     }
-    printReceiptText(pages);
+    printReceiptText(pages, '80mm', { orderId: o.number });
     } finally {
       setFinishing(false);
     }
@@ -822,7 +822,7 @@ export default function PDV() {
       for (const p of pages) {
         fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p, printer: 'Padrao' }) }).catch(() => {});
       }
-      printReceiptText(pages);
+      printReceiptText(pages, '80mm', { orderId: sale.order.number });
     }
     const label = method === 'dinheiro' ? 'Dinheiro' : method === 'credito' ? 'Credito' : 'Debito';
     showToast(`Venda #${sale.order.number} finalizada em ${label}: ${BRL(Number(r.total))}`, 'success', 6000);
