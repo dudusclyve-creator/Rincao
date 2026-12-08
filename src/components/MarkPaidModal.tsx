@@ -6,10 +6,10 @@ import { BRL } from '@/lib/utils';
 // Confirma na mao o pagamento de um pedido (Pedidos e PDV). Sem Mercado Pago,
 // sem webhook e sem taxa: o operador escolhe a forma e o valor entra no caixa.
 const METHODS = [
-  { id: 'dinheiro', label: 'Dinheiro', icon: <Banknote size={13} /> },
-  { id: 'pix', label: 'PIX', icon: <Smartphone size={13} /> },
-  { id: 'debito', label: 'Débito', icon: <CreditCard size={13} /> },
-  { id: 'credito', label: 'Crédito', icon: <CreditCard size={13} /> },
+  { id: 'dinheiro', label: 'Dinheiro', icon: <Banknote size={15} /> },
+  { id: 'pix', label: 'PIX', icon: <Smartphone size={15} /> },
+  { id: 'debito', label: 'Débito', icon: <CreditCard size={15} /> },
+  { id: 'credito', label: 'Crédito', icon: <CreditCard size={15} /> },
 ];
 
 export function MarkPaidModal({ order, onDone, onClose }: {
@@ -45,7 +45,7 @@ export function MarkPaidModal({ order, onDone, onClose }: {
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-2xl p-5" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-sm rounded-2xl p-5 max-h-[92vh] overflow-y-auto" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-400/70">Marcar como pago</p>
@@ -62,7 +62,7 @@ export function MarkPaidModal({ order, onDone, onClose }: {
         <div className="grid grid-cols-2 gap-2">
           {METHODS.map((m) => (
             <button key={m.id} onClick={() => setMethod(m.id)}
-              className="py-2.5 rounded-xl text-xs font-bold transition-all"
+              className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all"
               style={method === m.id
                 ? { background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.45)' }
                 : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
