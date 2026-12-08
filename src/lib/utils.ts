@@ -1,6 +1,8 @@
 export const BRL = (v: number) =>
   (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+import { notaSemMoeda, moedaDaNota, formatarPesoUruguaio } from './moeda-nota';
+
 // Ponto exato da entrega (mapa). Coordenadas ficam no pedido como "GPS lat,lng"
 // dentro da observação, assim o motoboy abre o ponto sem depender de string.
 export type Coords = { lat: number; lng: number };
@@ -163,7 +165,8 @@ export function buildWhatsMessage(o: {
     it.addons.forEach((a) => L.push(`• ${titleCase(a.name)}${a.price ? ` (+${BRL(a.price)})` : ''}`));
     L.push('');
   });
-  if (o.note) { L.push('*OBSERVAÇÃO:*'); L.push(o.note); L.push(''); }
+  const obsWhats = notaSemMoeda(o.note);
+  if (obsWhats) { L.push('*OBSERVAÇÃO:*'); L.push(obsWhats); L.push(''); }
   L.push('*ENTREGA:*');
   L.push(o.addressText || 'Retirada / consumo no local');
   if (o.coords) L.push(`Ponto exato: ${mapsRouteLink(o.addressText, o.coords)}`);
@@ -175,6 +178,8 @@ export function buildWhatsMessage(o: {
   if (o.discount) L.push(`Desconto: -${BRL(o.discount)}`);
   if (o.cardFee) L.push(`Taxa do cartão: ${BRL(o.cardFee)}`);
   L.push(`*TOTAL: ${BRL(o.total)}*`);
+  const emPesos = moedaDaNota(o.note);
+  if (emPesos) L.push(`*PAGAR EM PESOS: ${formatarPesoUruguaio(emPesos.totalUyu)}* (cambio ${emPesos.rate})`);
   return L.join('\n');
 }
 
@@ -414,13 +419,16 @@ export function receiptText(o: {
     });
     if (it.note) wrapWords(`  obs: ${it.note}`, '  ').forEach((l) => out.push(l));
   });
-  if (o.note) wrapWords(`OBS: ${o.note}`, '  ').forEach((l) => out.push(l));
+  const obsPrint = notaSemMoeda(o.note);
+  if (obsPrint) wrapWords(`OBS: ${obsPrint}`, '  ').forEach((l) => out.push(l));
   out.push(line);
   rowWrap('Subtotal', BRL(o.subtotal)).forEach((l) => out.push(l));
   if (!semEndereco && (tipo === 'entrega' || o.fee > 0)) rowWrap('Entrega', BRL(o.fee)).forEach((l) => out.push(l));
   if (o.discount) rowWrap('Desconto', '-' + BRL(o.discount)).forEach((l) => out.push(l));
   if (o.cardFee && o.cardFee > 0) rowWrap(o.cardFeeLabel || 'Taxa cartao', BRL(o.cardFee)).forEach((l) => out.push(l));
   rowWrap('TOTAL', BRL(o.total)).forEach((l) => out.push(l));
+  const pesosComanda = moedaDaNota(o.note);
+  if (pesosComanda) rowWrap('PAGAR EM PESOS', formatarPesoUruguaio(pesosComanda.totalUyu)).forEach((l) => out.push(l));
   const pagamentos = formatPayment(o.payment);
   const rotuloPag = o.payment?.includes(',') ? 'PAGAMENTO DIVIDIDO:' : 'PAGAMENTO:';
   if (pagamentos.length === 1) {

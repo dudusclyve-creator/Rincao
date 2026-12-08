@@ -2,12 +2,29 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
+import { readCostData, productUnitCost, productSalePrice, saveProductRecipe, saveProductCombo } from '@/lib/costs';
 
 // mesma comparação usada no painel: sem acento, sem maiúscula
 const semAcento = (s: any) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 export async function GET() {
-  return NextResponse.json(await prisma.product.findMany({ include: { category: true, groups: { include: { group: { include: { addons: true } } } } }, orderBy: { order: 'asc' } }));
+  const products = await prisma.product.findMany({ include: { category: true, groups: { include: { group: { include: { addons: true } } } } }, orderBy: { order: 'asc' } });
+  // custo/ficha/CMV saem calculados junto do produto: a tela de CMV e os
+  // relatorios nao precisam buscar tudo de novo.
+  const data = await readCostData();
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const decorated = products.map((p) => {
+    const cost = productUnitCost(p, data, byId);
+    const price = productSalePrice(p);
+    return {
+      ...p,
+      cost,
+      recipe: data.recipes[p.id] || { cost: 0, items: [] },
+      combo: { items: data.combos[p.id] || [] },
+      cmvPct: price > 0 ? Math.round((cost / price) * 10000) / 100 : 0,
+    };
+  });
+  return NextResponse.json(decorated);
 }
 export async function POST(req: Request) {
   const b = await req.json();
@@ -40,7 +57,12 @@ export async function PATCH(req: Request) {
     hiddenFromMenu: typeof b.hiddenFromMenu === 'boolean' ? b.hiddenFromMenu : undefined,
     bestSeller: b.bestSeller, newArrival: b.newArrival, order: b.order !== undefined ? Number(b.order) : undefined,
     relatedIds: b.relatedIds ? JSON.stringify(b.relatedIds) : undefined,
+    // vinculo de item pronto (bebida) usado pelo custo/estoque
+    inventoryItemId: typeof b.inventoryItemId === 'string' ? b.inventoryItemId : undefined,
   }});
+  // ficha tecnica e combo ficam em Setting (JSON), sem coluna nova no banco
+  if (b.recipe) await saveProductRecipe(String(b.id), b.recipe);
+  if (b.combo) await saveProductCombo(String(b.id), b.combo.items || []);
   // produto renomeado? o nome acompanha os pedidos que já usam esse produto
   const novoNome = String(b.name ?? '').trim();
   if (antes?.name && novoNome && novoNome !== antes.name) {

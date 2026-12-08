@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle, Coins } from 'lucide-react';
 import { printReceiptText } from '@/lib/utils';
 
 const DAYS = [
@@ -171,6 +171,19 @@ export default function Config() {
     set(k, v);
     try {
       const res = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [k]: v }) });
+      if (!res.ok) throw new Error();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch {}
+  };
+
+  // cambio do peso uruguaio (quantos $U vale R$ 1): salva ao sair do campo
+  const saveCambio = async (raw: any) => {
+    const v = Math.min(1000, Math.max(0.01, Math.round((Number(String(raw ?? '').replace(',', '.')) || 0) * 100) / 100));
+    if (!Number.isFinite(v) || v <= 0) return;
+    set('uyuPorReal', v);
+    try {
+      const res = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uyuPorReal: v }) });
       if (!res.ok) throw new Error();
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -395,6 +408,24 @@ export default function Config() {
           <p className="text-[9px] leading-snug text-gray-600">
             Percentual repassado ao cliente quando ele paga no cartão. Vale no PDV, nas mesas, no cardápio e na edição de pedido.
             Coloque <b>0</b> pra não cobrar. Salva sozinho ao sair do campo.
+          </p>
+        </div>
+
+        {/* Moeda: real x peso uruguaio */}
+        <div className="rounded-xl p-4 space-y-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Coins size={14} className="text-sky-400" />
+            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400/60">Moeda do Cardápio</p>
+          </div>
+          <div>
+            <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">1 Real vale quantos pesos ($U)</label>
+            <input className="input w-full" inputMode="decimal" value={r.uyuPorReal ?? ''}
+              onChange={(e) => set('uyuPorReal', e.target.value)}
+              onBlur={(e) => saveCambio(e.target.value)} />
+          </div>
+          <p className="text-[9px] leading-snug text-gray-600">
+            O cliente escolhe no cardápio se quer ver os preços em reais ou em pesos uruguaios. O pedido continua sendo
+            gravado em reais; a conversão é só de exibição. Salva sozinho ao sair do campo.
           </p>
         </div>
       </div>

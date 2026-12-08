@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { stockTotalsForSale } from '@/lib/costs';
 
 // PIX automatico via Mercado Pago.
 //
@@ -191,14 +192,13 @@ export async function switchPixPayment(orderId: string, method: string) {
       },
     });
     if (!upd.count) throw new Error('O pedido mudou enquanto trocava — confira em Pedidos');
-    // bebidas com estoque vinculado: pedido PIX nasce sem baixa, entao baixa agora
+    // ficha/combo/bebida: pedido PIX nasce sem baixa, entao baixa agora
     const items = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
-    for (const it of items) {
-      if (!it.productId) continue;
-      const prod = await tx.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await tx.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
-      }
+    const stock = await stockTotalsForSale(items);
+    for (const [itemId, raw] of stock) {
+      const q = Math.round(raw * 1000) / 1000;
+      if (!(q > 0)) continue;
+      await tx.inventoryItem.update({ where: { id: itemId }, data: { qty: { decrement: q } } }).catch(() => null);
     }
     if (open?.id && base > 0) {
       const jaLancado = await tx.cashMovement.count({ where: { orderId: order.id, kind: 'venda' } });
@@ -266,14 +266,13 @@ async function approveOrder(order: any, mp?: any) {
       },
     });
     if (!upd.count) return;
-    // bebidas com estoque vinculado: desconta so agora (pedido PIX nasce sem baixa)
+    // ficha/combo/bebida: desconta so agora (pedido PIX nasce sem baixa)
     const items = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
-    for (const it of items) {
-      if (!it.productId) continue;
-      const prod = await tx.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await tx.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
-      }
+    const stock = await stockTotalsForSale(items);
+    for (const [itemId, raw] of stock) {
+      const q = Math.round(raw * 1000) / 1000;
+      if (!(q > 0)) continue;
+      await tx.inventoryItem.update({ where: { id: itemId }, data: { qty: { decrement: q } } }).catch(() => null);
     }
     if (open?.id && amount > 0) {
       // se a mesa/pedido ja tinha sido lancado no caixa (ex.: mesa fechada antes

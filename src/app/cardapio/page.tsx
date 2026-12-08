@@ -2,9 +2,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useCart } from '@/lib/store';
-import { BRL, isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, type CartAddon, type Coords } from '@/lib/utils';
+import { isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, type CartAddon, type Coords } from '@/lib/utils';
 import { parseAddress as parseAddressText, flattenZones } from '@/lib/address';
 import { PixQr } from '@/components/PixQr';
+import { MoedaProvider, useMoeda, formatarMoeda } from '@/lib/moeda';
+import MoedaSelector from '@/components/MoedaSelector';
+import { notaComMoeda } from '@/lib/moeda-nota';
 import {
   Star, Heart, Search, RotateCcw, Utensils, Sparkles, Flame, Snowflake, MapPin,
   AlertTriangle, Bike, Footprints, Home, ClipboardList, Smartphone, Banknote,
@@ -62,8 +65,9 @@ const DELIVERY_ZONES_FALLBACK: Record<string, { name: string; fee: number }[]> =
   ],
 };
 
-export default function CardapioPage() {
+function CardapioPageInner() {
   const [data, setData] = useState<any>(null);
+  const { fmt, uyuPorReal, setUyuPorReal, moeda } = useMoeda();
   const [cat, setCat] = useState('all');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<Product | null>(null);
@@ -191,6 +195,13 @@ export default function CardapioPage() {
 
   useEffect(() => { setRepeatItems(lastOrder?.items || []); }, [lastOrder]);
   useEffect(() => { fetch('/api/menu').then((r) => r.json()).then(setData); }, []);
+  // câmbio do peso uruguaio definido no painel (só exibição; pedidos em reais)
+  useEffect(() => {
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((s: any) => { if (s?.uyuPorReal) setUyuPorReal(Number(s.uyuPorReal)); })
+      .catch(() => {});
+  }, [setUyuPorReal]);
   useEffect(() => {
     const loadAreas = () => {
       fetch('/api/delivery-areas', { cache: 'no-store' }).then((r) => r.json()).then((areas: any[]) => {
@@ -309,10 +320,13 @@ export default function CardapioPage() {
             </span>
             <span className="text-[10px] hidden sm:inline" style={{ color: C.textMuted }}>• 30–45 min</span>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+          <MoedaSelector />
           <a href={`https://wa.me/${waNumber(R.whatsapp)}`} target="_blank" className="flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold text-white shrink-0" style={{ background: WA_GREEN }}>
             <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
             WhatsApp
           </a>
+          </div>
         </div>
       </header>
 
@@ -385,7 +399,7 @@ export default function CardapioPage() {
                     #{lastOrder?.number}{lastOrder?.date ? ` • ${lastOrder.date}` : ''} • {repeatQty} {repeatQty === 1 ? 'item' : 'itens'}
                   </p>
                 </div>
-                <span className="text-sm font-extrabold shrink-0" style={{ color: C.textPrice }}>{BRL(repeatTotal)}</span>
+                <span className="text-sm font-extrabold shrink-0" style={{ color: C.textPrice }}>{fmt(repeatTotal)}</span>
                 <button onClick={() => setHideRepeat(true)} title="Não mostrar mais" className="w-7 h-7 rounded-full flex items-center justify-center text-xs shrink-0 transition hover:opacity-70" style={{ background: 'rgba(0,0,0,0.25)', color: C.textMuted }}>✕</button>
               </div>
               <ul className="px-4 py-2.5 space-y-1.5 max-h-40 overflow-y-auto">
@@ -401,7 +415,7 @@ export default function CardapioPage() {
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 font-semibold" style={{ color: C.textDesc }}>{BRL(it.unitPrice * it.qty)}</span>
+                    <span className="shrink-0 font-semibold" style={{ color: C.textDesc }}>{fmt(it.unitPrice * it.qty)}</span>
                     <button onClick={() => setRepeatItems((prev) => prev.filter((_, i) => i !== idx))} title="Remover da repetição" className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] transition hover:scale-110" style={{ background: 'rgba(0,0,0,0.3)', color: C.textMuted }}>✕</button>
                   </li>
                 ))}
@@ -456,17 +470,17 @@ export default function CardapioPage() {
                             {p.promoPrice ? (
                               <>
                                 <p className="text-[10px] sm:text-[11px] font-semibold leading-none" style={{ color: '#f87171' }}>
-                                  De <s className="font-extrabold">{BRL(p.price)}</s> por
+                                  De <s className="font-extrabold">{fmt(p.price)}</s> por
                                 </p>
                                 <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                  <p className="font-extrabold text-lg sm:text-xl lg:text-2xl leading-tight tabular-nums" style={{ color: '#22c55e' }}>{BRL(price)}</p>
+                                  <p className="font-extrabold text-lg sm:text-xl lg:text-2xl leading-tight tabular-nums" style={{ color: '#22c55e' }}>{fmt(price)}</p>
                                   <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black tabular-nums" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
-                                    Economize {BRL(p.price - p.promoPrice)}
+                                    Economize {fmt(p.price - p.promoPrice)}
                                   </span>
                                 </div>
                               </>
                             ) : (
-                              <p className="font-extrabold text-xs sm:text-sm lg:text-base" style={{ color: C.textPrice }}>{BRL(price)}</p>
+                              <p className="font-extrabold text-xs sm:text-sm lg:text-base" style={{ color: C.textPrice }}>{fmt(price)}</p>
                             )}
                           </div>
                           <div className="sm:hidden flex items-center gap-0.5 flex-wrap justify-end shrink-0">
@@ -495,7 +509,7 @@ export default function CardapioPage() {
                 </div>
                 <div>
                   <p className="text-[12px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
-                  {deliveryType === 'entrega' && <p className="text-[10px]" style={{ color: '#b8906a' }}>{addressText && !isPickupLabel(addressText) ? BRL(taxaEntrega) : 'Defina o endereço'}</p>}
+                  {deliveryType === 'entrega' && <p className="text-[10px]" style={{ color: '#b8906a' }}>{addressText && !isPickupLabel(addressText) ? fmt(taxaEntrega) : 'Defina o endereço'}</p>}
                 </div>
               </div>
               <svg className="w-4 h-4 shrink-0" style={{ color: '#b8906a', transform: addressOpen ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.2s', opacity: mesa ? 0 : 1 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
@@ -523,7 +537,7 @@ export default function CardapioPage() {
                         <div className="flex-1 min-w-0">
                           <div className="flex justify-between items-start">
                             <p className="text-[11px] font-bold flex-1 pr-1" style={{ color: '#3a2515' }}>{i.qty}x {titleCase(i.name)}</p>
-                            <span className="text-[11px] font-bold shrink-0" style={{ color: '#3a2515' }}>{BRL(total)}</span>
+                            <span className="text-[11px] font-bold shrink-0" style={{ color: '#3a2515' }}>{fmt(total)}</span>
                           </div>
                           {i.addons.length > 0 && (
                             <div className="mt-0.5">
@@ -615,7 +629,7 @@ export default function CardapioPage() {
                   {(deliveryZones[deliveryCity] || []).map((z) => (
                     <button key={z.name} onClick={() => { setDeliveryBairro(z.name); setDeliveryCoords(null); setDeliveryStep(3); }} className="w-full flex items-center justify-between p-2.5 rounded-lg transition-all duration-200 text-left hover:shadow-sm" style={{ background: deliveryBairro === z.name ? '#6b3a1f' : '#f9f9f9', color: deliveryBairro === z.name ? '#fff' : '#6b3a1f' }}>
                       <span className="text-[11px] font-bold">{titleCase(z.name)}</span>
-                      <span className="text-[10px] font-bold" style={{ opacity: deliveryBairro === z.name ? 0.7 : 0.4 }}>+{BRL(z.fee)}</span>
+                      <span className="text-[10px] font-bold" style={{ opacity: deliveryBairro === z.name ? 0.7 : 0.4 }}>+{fmt(z.fee)}</span>
                     </button>
                   ))}
                 </div>
@@ -687,7 +701,7 @@ export default function CardapioPage() {
       {cart.items.length > 0 && !cartOpen && (
         <button onClick={() => open && setCartOpen(true)} disabled={!open} className="lg:hidden fixed bottom-4 inset-x-4 rounded-2xl py-3.5 font-bold shadow-xl z-20 flex items-center justify-between px-5 transition-all duration-200 hover:shadow-2xl active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: 'linear-gradient(95deg, #e8c193 0%, #d4a574 100%)', color: '#3A2010', boxShadow: '0 16px 34px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.14)' }}>
           <span className="flex items-center gap-2"><span className="w-5 h-5 rounded-full flex items-center justify-center text-[10px]" style={{ background: 'rgba(58,32,16,0.15)' }}>{totalItems}</span>Ver sacola</span>
-          <span>{BRL(cart.subtotal)}</span>
+          <span>{fmt(cart.subtotal)}</span>
         </button>
       )}
 
@@ -711,8 +725,17 @@ export default function CardapioPage() {
   );
 }
 
+export default function CardapioPage() {
+  return (
+    <MoedaProvider>
+      <CardapioPageInner />
+    </MoedaProvider>
+  );
+}
+
 /* ======================== PRODUCT MODAL ======================== */
 function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
+  const { fmt } = useMoeda();
   const drinksRef = useRef<HTMLDivElement>(null);
   const drinks = (allProducts || []).filter((p: any) => p.category?.name?.toLowerCase() === 'bebidas' && p.id !== product.id && p.available && !p.hiddenFromMenu).slice(0, 8);
   const cart = useCart();
@@ -763,11 +786,11 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
               <h2 className="text-xl font-bold tracking-wide" style={{ color: '#3a2515' }}>{titleCase(product.name)}</h2>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: '#a08066' }}>{titleCase(product.description)}</p>
               <div className="flex items-center gap-2 flex-wrap mt-2.5">
-                <span className="font-extrabold text-2xl tabular-nums" style={{ color: '#6b3a1f' }}>{BRL(price)}</span>
+                <span className="font-extrabold text-2xl tabular-nums" style={{ color: '#6b3a1f' }}>{fmt(price)}</span>
                 {product.promoPrice && (
                   <>
-                    <s className="text-sm font-semibold tabular-nums" style={{ color: '#b8906a' }}>{BRL(product.price)}</s>
-                    <span className="rounded px-1.5 py-0.5 text-[10px] font-black" style={{ background: '#eaf7ee', color: '#15803d', border: '1px solid #bbf7d0' }}>Economize {BRL(product.price - product.promoPrice)}</span>
+                    <s className="text-sm font-semibold tabular-nums" style={{ color: '#b8906a' }}>{fmt(product.price)}</s>
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-black" style={{ background: '#eaf7ee', color: '#15803d', border: '1px solid #bbf7d0' }}>Economize {fmt(product.price - product.promoPrice)}</span>
                   </>
                 )}
               </div>
@@ -787,7 +810,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
                       const on = (sel[g.id] || []).some((x) => x.name === a.name);
                       return (
                         <button key={a.id} onClick={() => toggle(g, a)} className="flex justify-between items-center gap-2 border-2 rounded-xl px-3 py-2.5 text-[11px] transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer" style={on ? { borderColor: '#6b3a1f', background: 'linear-gradient(135deg, #6b3a1f, #8b5e3a)', color: '#fff', boxShadow: '0 4px 14px rgba(107,58,31,0.25)' } : { borderColor: '#ddcbb7', background: '#ffffff', color: '#4a3222', boxShadow: '0 1px 2px rgba(107,58,31,0.06)' }}>
-                          <span className="font-semibold leading-tight">{titleCase(a.name)}</span><span className="font-bold text-[10px] whitespace-nowrap" style={{ color: on ? 'rgba(255,255,255,0.85)' : '#8b5e3a' }}>{a.price ? '+' + BRL(a.price) : 'grátis'}</span>
+                          <span className="font-semibold leading-tight">{titleCase(a.name)}</span><span className="font-bold text-[10px] whitespace-nowrap" style={{ color: on ? 'rgba(255,255,255,0.85)' : '#8b5e3a' }}>{a.price ? '+' + fmt(a.price) : 'grátis'}</span>
                         </button>
                       );
                     })}
@@ -810,7 +833,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
                 if (!valid) { showToast('Confira as escolhas obrigatórias', 'warning'); return; }
                 cart.add({ key: Math.random().toString(36), productId: product.id, name: product.name, unitPrice: price, qty, note, addons: Object.values(sel).flat() });
                 onAdded();
-              }} className="flex-1 rounded-xl py-3 text-xs font-bold text-white disabled:opacity-30 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Adicionar • {BRL(total)}</button>
+              }} className="flex-1 rounded-xl py-3 text-xs font-bold text-white disabled:opacity-30 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Adicionar • {fmt(total)}</button>
             </div>
           </div>
         </div>
@@ -827,7 +850,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
                     <button key={d.id} onClick={() => { cart.add({ key: Math.random().toString(36), productId: d.id, name: d.name, unitPrice: dp, qty: 1, note: '', addons: [] }); }} className="flex-shrink-0 w-[104px] sm:w-[130px] rounded-xl p-2 text-center transition-all duration-200 hover:shadow-md active:scale-95 border" style={{ background: '#ffffff', borderColor: '#e2d2c0' }}>
                       <div className="w-full h-14 sm:h-20 rounded-lg overflow-hidden mb-1.5" style={{ background: '#f0ebe5' }}>{d.photoUrl ? <img src={d.photoUrl} alt="" className="w-full h-full object-cover" /> : <CupSoda size={30} />}</div>
                       <p className="text-[9px] font-bold truncate" style={{ color: '#4a3222' }}>{titleCase(d.name)}</p>
-                      <p className="text-[10px] font-bold" style={{ color: '#8b5e3a' }}>{BRL(dp)}</p>
+                      <p className="text-[10px] font-bold" style={{ color: '#8b5e3a' }}>{fmt(dp)}</p>
                     </button>
                   );
                 })}
@@ -843,6 +866,7 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
 
 /* ======================== CART DRAWER (MOBILE) ======================== */
 function CartDrawer(props: any) {
+  const { fmt } = useMoeda();
   const onClose = props.onClose;
   const onCheckout = props.onCheckout;
   const products = props.products;
@@ -931,7 +955,7 @@ function CartDrawer(props: any) {
           </div>
           <div className="text-left flex-1 min-w-0">
             <p className="text-[11px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !props.isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
-            {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? BRL(deliveryFee) : 'Toque para escolher cidade e bairro'}</p>}
+            {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? fmt(deliveryFee) : 'Toque para escolher cidade e bairro'}</p>}
           </div>
           <svg className="w-4 h-4 shrink-0" style={{ color: '#b8906a', transform: step !== 0 ? 'rotate(180deg)' : '', transition: 'transform 0.2s', opacity: mesa ? 0 : 1 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
         </button>
@@ -986,7 +1010,7 @@ function CartDrawer(props: any) {
                     style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
                     <option value="">{city ? 'Selecione o bairro' : 'Escolha a cidade primeiro'}</option>
                     {(deliveryZones[city] || []).map((z) => (
-                      <option key={z.name} value={z.name}>{titleCase(z.name)} — {BRL(z.fee)}</option>
+                      <option key={z.name} value={z.name}>{titleCase(z.name)} — {fmt(z.fee)}</option>
                     ))}
                   </select>
                 </label>
@@ -1027,7 +1051,7 @@ function CartDrawer(props: any) {
                 </div>
                 {city && bairro && (
                   <p className="text-[10px] font-bold" style={{ color: '#6b3a1f' }}>
-                    Entrega em {titleCase(bairro)}: {BRL(((deliveryZones[city] || []).find((z) => z.name === bairro)?.fee) || 0)}
+                    Entrega em {titleCase(bairro)}: {fmt(((deliveryZones[city] || []).find((z) => z.name === bairro)?.fee) || 0)}
                   </p>
                 )}
               </div>
@@ -1044,7 +1068,7 @@ function CartDrawer(props: any) {
 
         {cart.items.map((i) => (
           <div key={i.key} className="py-2.5 text-xs" style={{ borderBottom: '1px solid #f0ebe5' }}>
-            <div className="flex justify-between"><b style={{ color: '#3a2515' }}>{i.qty}x {titleCase(i.name)}</b><span style={{ color: '#3a2515' }}>{BRL(i.qty * (i.unitPrice + i.addons.reduce((s, a) => s + a.price * (a.qty || 1), 0)))}</span></div>
+            <div className="flex justify-between"><b style={{ color: '#3a2515' }}>{i.qty}x {titleCase(i.name)}</b><span style={{ color: '#3a2515' }}>{fmt(i.qty * (i.unitPrice + i.addons.reduce((s, a) => s + a.price * (a.qty || 1), 0)))}</span></div>
             {i.addons.map((a, k) => <div key={k} style={{ color: '#b8906a' }}>• {titleCase(a.name)}</div>)}
             <div className="flex gap-3 mt-1">
               <button className="text-[10px] font-semibold" style={{ color: '#b8906a' }} onClick={() => cart.updateQty(i.key, i.qty + 1)}>+1</button>
@@ -1055,9 +1079,9 @@ function CartDrawer(props: any) {
         ))}
         <input className="w-full rounded-xl px-3 py-2.5 text-[11px] mt-2 outline-none" style={{ border: '1px solid #e8e0d8', background: '#fdfcfa', color: '#333' }} placeholder="Observação" value={cart.note} onChange={(e) => cart.setNote(e.target.value)} />
         <div className="mt-3 text-xs space-y-1">
-          <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Subtotal</span><span style={{ color: '#5a4030' }}>{BRL(cart.subtotal)}</span></div>
-          {fee > 0 && <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Entrega</span><span style={{ color: '#5a4030' }}>{BRL(fee)}</span></div>}
-          <div className="flex justify-between text-base font-bold pt-1" style={{ color: '#3a2515', borderTop: '1px solid #f0ebe5' }}><span>Total</span><span>{BRL(Math.max(0, cart.subtotal + fee))}</span></div>
+          <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Subtotal</span><span style={{ color: '#5a4030' }}>{fmt(cart.subtotal)}</span></div>
+          {fee > 0 && <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Entrega</span><span style={{ color: '#5a4030' }}>{fmt(fee)}</span></div>}
+          <div className="flex justify-between text-base font-bold pt-1" style={{ color: '#3a2515', borderTop: '1px solid #f0ebe5' }}><span>Total</span><span>{fmt(Math.max(0, cart.subtotal + fee))}</span></div>
         </div>
         <div className="sticky bottom-0 pt-3 pb-1 -mx-1 px-1" style={{ background: 'linear-gradient(to top, #ffffff 72%, rgba(255,255,255,0))' }}>
           <button onClick={() => {
@@ -1067,7 +1091,7 @@ function CartDrawer(props: any) {
               return;
             }
             onCheckout();
-          }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {BRL(Math.max(0, cart.subtotal + fee))}</button>
+          }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {fmt(Math.max(0, cart.subtotal + fee))}</button>
           <button onClick={onClose} className="w-full text-center text-[10px] mt-2" style={{ color: '#b8906a' }}>Continuar comprando</button>
         </div>
       </div>
@@ -1077,6 +1101,7 @@ function CartDrawer(props: any) {
 
 /* ======================== CHECKOUT ======================== */
 function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, deliveryFee, addressText, setAddressText, coords, onOrderDone, savedAddress, isPickupLabel, onDefineAddress, deliveryZones, mesa }: any) {
+  const { fmt, moeda, uyuPorReal } = useMoeda();
   const cart = useCart();
   const [f, setF] = useState({ name: '', phone: '', cpf: '', payment: 'pix', changeFor: '' });
   const [done, setDone] = useState<any>(null);
@@ -1209,14 +1234,17 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     const cpfDigits = emitNota ? (f.cpf || '').replace(/\D/g, '') : '';
     if (cpfDigits.length > 0 && !docValido(cpfDigits)) { showToast('CPF/CNPJ incompleto — complete os 11 dígitos do CPF ou 14 do CNPJ, ou deixe em branco', 'warning'); return; }
     if (deliveryType === 'entrega' && restaurant.minOrder && cart.subtotal < restaurant.minOrder) {
-      showToast(`Pedido mínimo: ${BRL(restaurant.minOrder)}`, 'warning'); return;
+      showToast(`Pedido mínimo: ${fmt(restaurant.minOrder)}`, 'warning'); return;
     }
     setSubmitting(true);
     try {
     // ponto exato vai junto da observação: "GPS lat,lng". O motoboy abre o
     // link no Maps e a cozinha vê no cupom, sem coluna nova no banco.
     const orderCoords = deliveryType === 'entrega' && coords ? coords : null;
-    const orderNote = [cart.note, orderCoords ? `GPS ${formatCoords(orderCoords)}` : ''].filter(Boolean).join(' | ');
+    const baseNote = [cart.note, orderCoords ? `GPS ${formatCoords(orderCoords)}` : ''].filter(Boolean).join(' | ');
+    // dinheiro em pesos: guarda o valor em $U na observação (pedido segue em reais)
+    const pagandoEmPesos = moeda === 'UYU' && f.payment === 'dinheiro' && !isMesa;
+    const orderNote = pagandoEmPesos ? notaComMoeda(baseNote, total * uyuPorReal, uyuPorReal) : baseNote;
     const order = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       customerName: f.name, customerPhone: f.phone, customerCpf: (deliveryType !== 'entrega' && !emitNota) ? '' : f.cpf,
       street: deliveryType === 'entrega' ? addr.street : '', number: deliveryType === 'entrega' ? addr.number : '',
@@ -1234,7 +1262,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
       showToast(order?.error || 'Não foi possível finalizar o pedido. Tente de novo.', 'warning');
       return;
     }
-    const doneOrder = { ...order, coords: orderCoords, note: orderNote, addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
+    const doneOrder = { ...order, coords: orderCoords, note: orderNote, currency: pagandoEmPesos ? 'UYU' : 'BRL', addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
     // PIX automatico (Mercado Pago): abre o QR com o valor e so mostra "pedido
     // feito" depois que o banco confirmar
     if (order?.pixPending) { await startPix({ ...order, coords: orderCoords }); return; }
@@ -1264,7 +1292,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             <p className="text-[11px] text-gray-400 mt-0.5">
               {isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada' : 'No local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
             </p>
-            <p className="text-2xl font-black text-gray-900 mt-3">{BRL(Number(pix.total || pix.order?.total || 0))}</p>
+            <p className="text-2xl font-black text-gray-900 mt-3">{formatarMoeda(Number(pix.total || pix.order?.total || 0), 'BRL')}</p>
           </div>
 
           {failed ? (
@@ -1336,7 +1364,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
         <div className="rounded-2xl p-6 max-w-md w-full text-center" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.1)' }}>
           <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto bg-green-50"><CheckCircle2 size={26} className="text-green-600" /></div>
           <h2 className="text-xl font-bold text-gray-900 mt-3">Pedido #{done.number}!</h2>
-          <p className="text-xs mt-1 text-gray-400">Total {BRL(done.total)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
+          <p className="text-xs mt-1 text-gray-400">Total {formatarMoeda(Number(done.total) || 0, done.currency === 'UYU' ? 'UYU' : 'BRL', uyuPorReal)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
           {done.coords && (
             <p className="text-[10px] mt-1.5 font-bold inline-flex items-center gap-1" style={{ color: '#16a34a' }}>
               <MapPin size={11} /> Ponto Exato Registrado para o Motoboy
@@ -1355,7 +1383,11 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
     );
   }
 
-  const change = f.payment === 'dinheiro' && f.changeFor ? Math.max(0, parseFloat(f.changeFor.replace(',', '.')) - total) : 0;
+  const cambio = moeda === 'UYU' && uyuPorReal > 0 ? uyuPorReal : 1;
+  const changeForBrl = f.payment === 'dinheiro' && f.changeFor ? (parseFloat(f.changeFor.replace(',', '.')) || 0) / cambio : 0;
+  const change = f.payment === 'dinheiro' && f.changeFor ? Math.max(0, changeForBrl - total) : 0;
+  // pix/cartão são cobrados sempre em reais; só o dinheiro pode ser visto em pesos
+  const fmtPg = (v: number) => formatarMoeda(Number(v) || 0, f.payment === 'dinheiro' ? moeda : 'BRL', uyuPorReal);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
@@ -1411,12 +1443,13 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
 
           {f.payment === 'dinheiro' && (
             <div className="mt-3 p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-              <input type="number" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Troco para quanto?" value={f.changeFor} onChange={(e) => setF({ ...f, changeFor: e.target.value })} />
+              <input type="number" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder={moeda === 'UYU' ? 'Troco para quanto? (em $U)' : 'Troco para quanto?'} value={f.changeFor} onChange={(e) => setF({ ...f, changeFor: e.target.value })} />
+              {moeda === 'UYU' && <p className="text-[10px] text-gray-400 mt-1.5">O valor do troco é em pesos uruguaios. O pedido é registrado em reais.</p>}
               {f.changeFor && parseFloat(f.changeFor.replace(',', '.')) > 0 && (
                 <div className="flex items-center gap-2 mt-2.5 p-2.5 rounded-lg" style={{ background: change >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${change >= 0 ? '#dcfce7' : '#fecaca'}` }}>
                   <span className="text-sm">{change >= 0 ? <Check size={14} className="text-green-600" /> : <X size={14} className="text-red-600" />}</span>
                   <p className="text-xs font-semibold" style={{ color: change >= 0 ? '#16a34a' : '#dc2626' }}>
-                    {change >= 0 ? `Troco: ${BRL(change)}` : `Faltam ${BRL(Math.abs(change))}`}
+                    {change >= 0 ? `Troco: ${fmt(change)}` : `Faltam ${fmt(Math.abs(change))}`}
                   </p>
                 </div>
               )}
@@ -1460,26 +1493,26 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
           <div className="mt-5 p-4 rounded-xl bg-gray-50 border border-gray-100">
             {deliveryType === 'entrega' && restaurant.minOrder > 0 && cart.subtotal < restaurant.minOrder && (
               <div className="mb-2 p-2 rounded-lg text-[11px] font-bold text-center" style={{ background: '#fef2f2', color: '#dc2626' }}>
-                Pedido mínimo para entrega: {BRL(restaurant.minOrder)} · Faltam {BRL(restaurant.minOrder - cart.subtotal)}
+                Pedido mínimo para entrega: {fmt(restaurant.minOrder)} · Faltam {fmt(restaurant.minOrder - cart.subtotal)}
               </div>
             )}
-            <div className="flex justify-between text-xs mb-1.5 text-gray-400"><span>Subtotal</span><span className="text-gray-700">{BRL(cart.subtotal)}</span></div>
-            {fee > 0 && <div className="flex justify-between text-xs mb-1.5 text-gray-400"><span>Entrega</span><span className="text-gray-700">{BRL(fee)}</span></div>}
+            <div className="flex justify-between text-xs mb-1.5 text-gray-400"><span>Subtotal</span><span className="text-gray-700">{fmtPg(cart.subtotal)}</span></div>
+            {fee > 0 && <div className="flex justify-between text-xs mb-1.5 text-gray-400"><span>Entrega</span><span className="text-gray-700">{fmtPg(fee)}</span></div>}
             {cardFee > 0 && (
               <div className="flex justify-between text-xs mb-1.5 text-gray-400">
                 <span>Taxa do cartão ({String(cardFeePct).replace('.', ',')}%)</span>
-                <span className="text-gray-700">{BRL(cardFee)}</span>
+                <span className="text-gray-700">{fmtPg(cardFee)}</span>
               </div>
             )}
             <div className="flex justify-between items-center text-base font-bold text-gray-900 mt-2.5 pt-2.5 border-t border-gray-200">
               <span>Total</span>
-              <span className="text-xl">{BRL(total)}</span>
+              <span className="text-xl">{fmtPg(total)}</span>
             </div>
           </div>
 
           {(() => {
             const minOk = deliveryType !== 'entrega' || !restaurant.minOrder || cart.subtotal >= restaurant.minOrder;
-            return <button onClick={finish} disabled={!minOk || submitting} className="w-full rounded-xl py-3.5 font-bold text-white text-sm mt-5 transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: minOk ? '#6b3a1f' : '#9ca3af' }}>{submitting ? 'Enviando…' : `Finalizar • ${BRL(total)}`}</button>;
+            return <button onClick={finish} disabled={!minOk || submitting} className="w-full rounded-xl py-3.5 font-bold text-white text-sm mt-5 transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: minOk ? '#6b3a1f' : '#9ca3af' }}>{submitting ? 'Enviando…' : `Finalizar • ${fmtPg(total)}`}</button>;
           })()}
           <button onClick={onClose} className="w-full text-center text-[11px] mt-3 py-1 text-gray-400 hover:text-gray-600 transition-colors">Voltar</button>
         </div>

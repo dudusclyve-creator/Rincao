@@ -4,6 +4,20 @@ export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
 import { getMpAccount, resetPixCache } from '@/lib/pix';
 
+// Cambio do peso uruguaio (quantos $U vale R$ 1). Fica em Setting para nao
+// precisar de migracao: o cardapio so usa para exibir os precos.
+const UYU_PADRAO = 10;
+async function cambioState() {
+  try {
+    const s = await prisma.setting.findUnique({ where: { key: 'moedaUyu' } });
+    const j = s ? JSON.parse(s.value) : null;
+    const n = Number(j?.uyuPorReal);
+    return Number.isFinite(n) && n > 0 ? Math.min(1000, Math.max(0.01, Math.round(n * 100) / 100)) : UYU_PADRAO;
+  } catch {
+    return UYU_PADRAO;
+  }
+}
+
 // Le o estado do Mercado Pago sem nunca devolver o token para o navegador.
 async function mpState() {
   try {
@@ -25,8 +39,9 @@ async function mpState() {
 export async function GET() {
   const r = await prisma.restaurant.findUnique({ where: { id: 'single' } });
   const mp = await mpState();
+  const cambio = await cambioState();
   // nunca devolve o token: so se esta configurado/ligado e o nome da conta
-  return NextResponse.json({ ...r, pixConfigured: mp.configured, pixEnabled: mp.enabled, mpAccount: mp.account });
+  return NextResponse.json({ ...r, pixConfigured: mp.configured, pixEnabled: mp.enabled, mpAccount: mp.account, uyuPorReal: cambio });
 }
 
 export async function PATCH(req: Request) {
@@ -79,6 +94,19 @@ export async function PATCH(req: Request) {
     }
   }
 
+  // cambio do peso uruguaio: guardado em Setting, nao no Restaurant
+  if (b.uyuPorReal !== undefined && String(b.uyuPorReal).trim() !== '') {
+    const n = Number(String(b.uyuPorReal).replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) {
+      const uyuPorReal = Math.min(1000, Math.max(0.01, Math.round(n * 100) / 100));
+      await prisma.setting.upsert({
+        where: { key: 'moedaUyu' },
+        create: { key: 'moedaUyu', value: JSON.stringify({ uyuPorReal }) },
+        update: { value: JSON.stringify({ uyuPorReal }) },
+      });
+    }
+  }
+
   const r = await prisma.restaurant.update({ where: { id: 'single' }, data: {
     name: b.name, logoUrl: b.logoUrl, bannerUrl: b.bannerUrl, phone: b.phone, whatsapp: b.whatsapp,
     address: b.address, pixKey: b.pixKey, deliveryFee: b.deliveryFee !== undefined ? Number(b.deliveryFee) : undefined,
@@ -98,5 +126,6 @@ export async function PATCH(req: Request) {
     pixConfigured: after.configured,
     pixEnabled: after.enabled,
     mpAccount: mpAccount ? (mpAccount.nickname || mpAccount.email || mpAccount.id) : after.account,
+    uyuPorReal: await cambioState(),
   });
 }

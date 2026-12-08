@@ -5,7 +5,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X, LayoutDashboard, ClipboardList, ShoppingCart, Utensils, ChefHat, Wallet, FileText,
   UtensilsCrossed, Users, Bike, Package, ShoppingBasket, TrendingUp, Flame, UserCog, Settings,
-  Bell, Link2, AlertTriangle, Printer
+  Bell, Link2, AlertTriangle, Printer, Calculator
 } from 'lucide-react';
 import { playMenuClick, preloadSounds, receiptText, printReceiptText, cardFeePctFromOrder, showToast } from '@/lib/utils';
 import { can, areaForPath } from '@/lib/roles';
@@ -21,6 +21,7 @@ const MENU: [string, string, React.ReactNode][] = [
   ['Notas','/admin/notas',<FileText size={16} />],
   ['Cardápio','/admin/produtos',<UtensilsCrossed size={16} />],['Clientes','/admin/clientes',<Users size={16} />],
   ['Entregas','/admin/entregas',<Bike size={16} />],['Estoque','/admin/estoque',<Package size={16} />],
+  ['CMV','/admin/cmv',<Calculator size={16} />],
   ['Compras','/admin/compras',<ShoppingBasket size={16} />],
   ['Relatórios','/admin/relatorios',<TrendingUp size={16} />],['Promoções','/admin/promocoes',<Flame size={16} />],
   ['Equipe','/admin/equipe',<UserCog size={16} />],['Configurações','/admin/configuracoes',<Settings size={16} />],

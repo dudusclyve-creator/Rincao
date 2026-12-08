@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db';
 import { parseAddress } from '@/lib/address';
 import { getPixConfig, sweepExpiredPix } from '@/lib/pix';
 import { parsePayments } from '@/lib/payments';
+import { adjustStockForSale } from '@/lib/costs';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-trocar');
 
@@ -255,10 +256,8 @@ export async function POST(req: Request) {
     if (!item) return NextResponse.json({ error: 'Item not found' }, { status: 404 });
     await prisma.orderItem.delete({ where: { id: item.id } });
     if (item.productId) {
-      const prod = await prisma.product.findUnique({ where: { id: item.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { increment: item.qty } } });
-      }
+      // estoque e auxiliar: ficha/combos/bebidas voltam pelo ajuste central
+      await adjustStockForSale([{ productId: item.productId, qty: item.qty }], 'in').catch(() => null);
     }
     const remaining = order.items.filter((_: any, i: number) => i !== b.itemIndex);
     const newSubtotal = remaining.reduce((s: number, it: any) => s + lineTotal(it), 0);
@@ -298,13 +297,7 @@ export async function POST(req: Request) {
       include: { items: true, customer: true, table: true, driver: true },
     });
     updated.payment = await syncOrderMoney(order.id, order.number, updated.total);
-    for (const it of newItems) {
-      if (!it.productId) continue;
-      const prod = await prisma.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
-      }
-    }
+    await adjustStockForSale(newItems.map((it: any) => ({ productId: it.productId, qty: it.qty })), 'out').catch(() => null);
     return NextResponse.json(updated);
   }
 
@@ -321,19 +314,11 @@ export async function POST(req: Request) {
     }));
     if (newItems.length === 0) return NextResponse.json({ error: 'O pedido precisa ter pelo menos 1 item' }, { status: 400 });
 
-    // devolve estoque dos itens antigos (estoque e auxiliar — nao pode derrubar a edicao)
+    // devolve estoque dos itens antigos (estoque e auxiliar - nao pode derrubar a edicao)
     try {
-      for (const it of order.items) {
-        if (!it.productId) continue;
-        const prod = await prisma.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-        if (prod?.inventoryItemId) await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { increment: it.qty } } });
-      }
+      await adjustStockForSale(order.items.map((it: any) => ({ productId: it.productId, qty: it.qty })), 'in');
       // baixa estoque dos novos itens
-      for (const it of newItems) {
-        if (!it.productId) continue;
-        const prod = await prisma.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-        if (prod?.inventoryItemId) await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: it.qty } } });
-      }
+      await adjustStockForSale(newItems.map((it: any) => ({ productId: it.productId, qty: it.qty })), 'out');
     } catch {}
 
     // troca os itens atomicamente: ou apaga e recria tudo, ou nao mexe
@@ -614,16 +599,10 @@ export async function POST(req: Request) {
     await prisma.notification.create({ data: { kind: 'novo_pedido', text: `Novo pedido #${order.number} — ${order.customerName} — R$ ${total.toFixed(2)}` } });
   }
 
-  // Deduzir estoque de bebidas (produtos com inventoryItemId vinculado).
+  // Deduzir estoque (ficha tecnica, combo ou bebida vinculada).
   // PIX pendente so desconta quando o pagamento for confirmado.
   if (!pixPending) {
-    for (const it of (b.items || [])) {
-      if (!it.productId) continue;
-      const prod = await prisma.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { decrement: Number(it.qty || 1) } } });
-      }
-    }
+    await adjustStockForSale((b.items || []).map((it: any) => ({ productId: it.productId, qty: Number(it.qty || 1) })), 'out').catch(() => null);
   }
 
   // pedido veio do QR da mesa: marca a mesa como ocupada para o painel
@@ -696,13 +675,7 @@ export async function PATCH(req: Request) {
   if (b.status === 'cancelado') {
     await prisma.notification.create({ data: { kind: 'cancelado', text: `Pedido #${order.number} cancelado` } });
     const items = await prisma.orderItem.findMany({ where: { orderId: order.id } });
-    for (const it of items) {
-      if (!it.productId) continue;
-      const prod = await prisma.product.findUnique({ where: { id: it.productId }, select: { inventoryItemId: true } });
-      if (prod?.inventoryItemId) {
-        await prisma.inventoryItem.update({ where: { id: prod.inventoryItemId }, data: { qty: { increment: it.qty } } });
-      }
-    }
+    await adjustStockForSale(items.map((it: any) => ({ productId: it.productId, qty: it.qty })), 'in').catch(() => null);
     // estorna a venda do caixa (so no caixa aberto; caixa fechado nao pode ser alterado)
     const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
     if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId: order.id, kind: 'venda', registerId: openReg.id } });
