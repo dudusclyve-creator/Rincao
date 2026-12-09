@@ -964,7 +964,8 @@ export default function Mesas() {
       }
       // o PATCH de "concluido" ja lancava/atualiza a venda no caixa (sem duplicar)
       for (const o of activeOrders) {
-        const pr = await fetch('/api/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, status: 'concluido', payment: o.source === 'pdv' ? undefined : payment }) }).then((x) => x.json()).catch(() => null);
+        // pedido em aberto (ex.: mesa do PDV) recebe a forma escolhida no fechamento
+        const pr = await fetch('/api/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, status: 'concluido', payment: (o.source === 'pdv' && !String(o.payment || '').includes('em_aberto')) ? undefined : payment }) }).then((x) => x.json()).catch(() => null);
         if (!pr || pr.error) { fail = pr?.error || 'falha na conexao'; break; }
         if (pr.cashLaunch === 'sem_caixa') semCaixa = true;
         else if (pr.cashLaunch === 'fora_turno') foraTurno = true;

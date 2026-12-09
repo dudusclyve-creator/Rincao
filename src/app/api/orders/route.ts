@@ -627,8 +627,10 @@ export async function PATCH(req: Request) {
   const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, paidAt: true, pixStatus: true, payment: true } });
   if (!prev) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
   const data: any = {};
-  // pagamento em aberto (a receber): concluir não pode marcar como pago sozinho
-  const pagamentoEmAberto = String(prev.payment || '').includes('em_aberto');
+  // pagamento em aberto (a receber): concluir não pode marcar como pago sozinho.
+  // Se a conclusão já manda a forma escolhida (fechamento de mesa), vale ela.
+  const formaFinal = b.payment !== undefined ? String(b.payment) : String(prev.payment || '');
+  const pagamentoEmAberto = formaFinal.includes('em_aberto');
   if (b.status) {
     data.status = b.status;
     data.endedAt = (b.status === 'concluido' || b.status === 'cancelado') ? new Date() : null;
