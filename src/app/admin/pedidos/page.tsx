@@ -58,6 +58,7 @@ const PAYMENT_MAP: Record<string, { label: string; icon: React.ReactNode; color:
   dinheiro: { label: 'Dinheiro', icon: <Banknote size={11} />, color: '#f59e0b' },
   debito: { label: 'Débito', icon: <CreditCard size={11} />, color: '#3b82f6' },
   credito: { label: 'Crédito', icon: <CreditCard size={11} />, color: '#8b5cf6' },
+  em_aberto: { label: 'Em aberto', icon: <Clock size={11} />, color: '#eab308' },
 };
 
 function getPaymentBadge(payment: string) {
@@ -517,6 +518,13 @@ export default function Pedidos() {
   useEffect(() => { loadDrivers(); setDriverNote(''); }, [dispatchOrder]);
 
   const setStatus = async (id: string, status: string) => {
+    // pedido em aberto precisa ser recebido antes de concluir (senão a venda
+    // ficaria concluída sem entrar no caixa)
+    const alvo = (orders || []).find((o: any) => o.id === id);
+    if (status === 'concluido' && alvo && !alvo.paidAt && String(alvo.payment || '').includes('em_aberto')) {
+      showToast('Receba o pagamento deste pedido antes de concluir.', 'error');
+      return;
+    }
     const r = await fetch('/api/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) }).then((x) => x.json()).catch(() => null);
     if (r?.cashLaunch === 'sem_caixa') showToast('Pedido concluído, mas NÃO entrou no caixa — nenhum caixa aberto', 'error');
     else if (r?.cashLaunch === 'fora_turno') showToast('Pedido concluído, mas a venda NÃO entrou no caixa — lance manualmente', 'error');

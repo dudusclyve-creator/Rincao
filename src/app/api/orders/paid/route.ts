@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   const orderId = String(b?.orderId || '');
   if (!orderId) return NextResponse.json({ error: 'Pedido nao informado' }, { status: 400 });
 
-  const r = await markOrderPaid(orderId, String(b?.payment || ''));
+  const r = await markOrderPaid(orderId, String(b?.payment || ''), String(b?.moeda || ''));
   if (!r.ok) return NextResponse.json({ error: r.error, ...r }, { status: r.status || 400 });
   return NextResponse.json(r);
 }

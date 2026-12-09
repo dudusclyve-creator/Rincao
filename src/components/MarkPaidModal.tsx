@@ -1,7 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Banknote, CreditCard, Smartphone, X } from 'lucide-react';
 import { BRL } from '@/lib/utils';
+import { cambioValido, formatarMoeda, type Moeda } from '@/lib/moeda';
+import { BandeiraBrasil, BandeiraUruguai } from '@/components/MoedaSelector';
 
 // Confirma na mao o pagamento de um pedido (Pedidos e PDV). Sem Mercado Pago,
 // sem webhook e sem taxa: o operador escolhe a forma e o valor entra no caixa.
@@ -19,8 +21,18 @@ export function MarkPaidModal({ order, onDone, onClose }: {
 }) {
   const initial = METHODS.some((m) => m.id === order?.payment) ? order.payment : 'dinheiro';
   const [method, setMethod] = useState(initial);
+  // moeda do dinheiro recebido: o pedido continua em reais, o marcador na
+  // observação é que diz ao caixa quantos pesos entraram na gaveta.
+  const [moeda, setMoeda] = useState<Moeda>('BRL');
+  const [uyuPorReal, setUyuPorReal] = useState(10);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    fetch('/api/settings').then((r) => r.json()).then((s) => {
+      if (s && !s.error) setUyuPorReal(cambioValido(s.uyuPorReal) ?? 10);
+    }).catch(() => {});
+  }, []);
 
   const base = Math.round(Math.max(0, Number(order?.subtotal || 0) + Number(order?.deliveryFee || 0) - Number(order?.discount || 0)) * 100) / 100;
   // listas "light" (PDV) podem vir sem subtotal/entrega/desconto: cai para o total
@@ -33,7 +45,7 @@ export function MarkPaidModal({ order, onDone, onClose }: {
     const r = await fetch('/api/orders/paid', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: order.id, payment: method }),
+      body: JSON.stringify({ orderId: order.id, payment: method, moeda: method === 'dinheiro' ? moeda : 'BRL' }),
     }).then((x) => x.json()).catch(() => null);
     setSaving(false);
     if (!r || r.error) {
@@ -70,6 +82,34 @@ export function MarkPaidModal({ order, onDone, onClose }: {
             </button>
           ))}
         </div>
+
+        {method === 'dinheiro' && (
+          <div className="mt-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">Moeda recebida</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setMoeda('BRL')} aria-pressed={moeda === 'BRL'}
+                className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all"
+                style={moeda === 'BRL'
+                  ? { background: '#ffffff', color: '#0a0a0a' }
+                  : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <BandeiraBrasil /> Real (R$)
+              </button>
+              <button type="button" onClick={() => setMoeda('UYU')} aria-pressed={moeda === 'UYU'}
+                title={`Receber em pesos (1 R$ = ${uyuPorReal} $U)`}
+                className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all"
+                style={moeda === 'UYU'
+                  ? { background: '#ffffff', color: '#0a0a0a' }
+                  : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <BandeiraUruguai /> Pesos ($U)
+              </button>
+            </div>
+            {moeda === 'UYU' && (
+              <p className="text-[10px] text-center mt-1.5" style={{ color: '#7dd3fc' }}>
+                Receber {formatarMoeda(value, 'UYU', uyuPorReal)} · câmbio 1 R$ = {uyuPorReal} $U
+              </p>
+            )}
+          </div>
+        )}
 
         {(method === 'debito' || method === 'credito') && Number(order?.cardFee || 0) === 0 && (
           <p className="text-[10px] text-gray-500 mt-2">Sem taxa de cartão neste pedido.</p>

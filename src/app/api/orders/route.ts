@@ -118,6 +118,13 @@ async function syncOrderMoney(orderId: string, number: number, total: number, ag
   await prisma.payment.deleteMany({ where: { orderId } });
   await prisma.payment.createMany({ data: parts.map((p) => ({ orderId, method: p.method, amount: p.amount })) });
   if (ord.status === 'cancelado') return paymentStr;
+  // pagamento em aberto (a receber): não lança nada na gaveta ainda. Ao
+  // receber, o "marcar como pago" troca a forma e lança a venda.
+  if (String(paymentStr).includes('em_aberto')) {
+    const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
+    if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId, kind: 'venda', registerId: openReg.id } });
+    return paymentStr;
+  }
   const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
   if (!openReg) return paymentStr;
   const inOpen = await prisma.cashMovement.count({ where: { orderId, kind: 'venda', registerId: openReg.id } });
@@ -617,15 +624,17 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   const b = await req.json();
-  const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, paidAt: true, pixStatus: true } });
+  const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, paidAt: true, pixStatus: true, payment: true } });
   if (!prev) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
   const data: any = {};
+  // pagamento em aberto (a receber): concluir não pode marcar como pago sozinho
+  const pagamentoEmAberto = String(prev.payment || '').includes('em_aberto');
   if (b.status) {
     data.status = b.status;
     data.endedAt = (b.status === 'concluido' || b.status === 'cancelado') ? new Date() : null;
     // concluir = já pago: o "marcar como pago" é o passo de antes do
     // fechamento, então o pedido concluído não pode ficar em aberto no caixa
-    if (b.status === 'concluido' && !prev.paidAt) {
+    if (b.status === 'concluido' && !prev.paidAt && !pagamentoEmAberto) {
       data.paidAt = new Date();
       if (prev.pixStatus === 'pending') data.pixStatus = 'approved';
     }

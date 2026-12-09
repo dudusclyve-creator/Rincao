@@ -318,7 +318,7 @@ export function receiptText(o: {
 
   const formatPayment = (pay: string) => {
     if (!pay) return ['A definir'];
-    const map: Record<string, string> = { pix: 'PIX', dinheiro: 'Dinheiro', debito: 'Debito', credito: 'Credito' };
+    const map: Record<string, string> = { pix: 'PIX', dinheiro: 'Dinheiro', debito: 'Debito', credito: 'Credito', em_aberto: 'A receber' };
     if (pay.includes(',')) {
       return pay.split(',').map(p => {
         const [method, amount] = p.split(':');

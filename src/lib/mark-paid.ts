@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { cancelPixPayment, getPixConfig, syncPixOrder } from '@/lib/pix';
 import { parsePayments } from '@/lib/payments';
+import { notaComMoeda, notaSemMoeda } from '@/lib/moeda-nota';
 
 // Marca um pedido como pago na mao (conferencia humana): usado no botao
 // "Marcar pago" de Pedidos e no PIX manual. Nao cria cobranca nenhuma e nao
@@ -27,7 +28,17 @@ function saleValue(order: any) {
   return Math.round(Math.max(0, Number(order.subtotal || 0) + Number(order.deliveryFee || 0) - Number(order.discount || 0)) * 100) / 100;
 }
 
-export async function markOrderPaid(orderId: string, rawMethod: string): Promise<MarkPaidResult> {
+// Câmbio ($U por R$ 1) salvo em Configurações (Setting "moedaUyu").
+async function uyuRate(): Promise<number> {
+  try {
+    const s = await prisma.setting.findUnique({ where: { key: 'moedaUyu' } });
+    const n = Number(JSON.parse(s?.value || '{}')?.uyuPorReal);
+    if (Number.isFinite(n) && n > 0) return Math.min(1000, Math.max(0.01, Math.round(n * 100) / 100));
+  } catch {}
+  return 10;
+}
+
+export async function markOrderPaid(orderId: string, rawMethod: string, rawMoeda?: string): Promise<MarkPaidResult> {
   const method = MANUAL_METHODS.includes(String(rawMethod || '')) ? String(rawMethod) : '';
   const order = await prisma.order.findUnique({ where: { id: orderId } }).catch(() => null);
   if (!order) return { ok: false, error: 'Pedido nao encontrado', status: 404 };
@@ -64,6 +75,21 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
     : Math.round(Math.max(0, isCard ? Number(order.total || 0) : saleTotal) * 100) / 100;
   if (!(total > 0)) return { ok: false, error: 'Pedido sem valor', status: 400 };
 
+  // em que moeda o dinheiro entrou de verdade (fronteira: real ou peso). Fica
+  // gravado no marcador da observação, que é o que o caixa usa para separar a
+  // gaveta. Vale só para a parte em dinheiro; pix/cartão são sempre em reais.
+  const moedaEscolhida = rawMoeda === 'UYU' || rawMoeda === 'BRL' ? rawMoeda : '';
+  const cashBrl = split
+    ? splitParts.filter((p) => p.method === 'dinheiro').reduce((s, p) => s + p.amount, 0)
+    : (pay === 'dinheiro' ? amount : 0);
+  let notaFinal = String(order.note || '');
+  if (moedaEscolhida === 'UYU' && cashBrl > 0) {
+    const rate = await uyuRate();
+    notaFinal = notaComMoeda(notaFinal, Math.round(cashBrl * rate * 100) / 100, rate);
+  } else if (moedaEscolhida === 'BRL') {
+    notaFinal = notaSemMoeda(notaFinal);
+  }
+
   const rest = await prisma.restaurant.findUnique({ where: { id: 'single' }, select: { autoAccept: true } }).catch(() => null);
   const target = order.source === 'cardapio' && rest?.autoAccept ? 'confirmado' : 'novo';
   const reason = order.source === 'pdv' ? `PDV #${order.number}` : `Pedido #${order.number}`;
@@ -80,6 +106,7 @@ export async function markOrderPaid(orderId: string, rawMethod: string): Promise
         ...(split ? {} : { payment: pay }),
         cardFee: split ? Number(order.cardFee || 0) : (isCard ? Number(order.cardFee || 0) : 0),
         total,
+        note: notaFinal,
         pixStatus: 'approved',
         pixQr: null,
         pixQrImage: null,

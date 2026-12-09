@@ -1413,7 +1413,7 @@ export default function Caixa() {
                   const [m, v] = p.split(':');
                   return { m: String(m || '').trim(), v: Number(v) || 0 };
                 });
-                const nameOf = (m: string) => m === 'dinheiro' ? 'Dinheiro' : m === 'pix' ? 'PIX' : m === 'debito' ? 'Débito' : m === 'credito' ? 'Crédito' : m;
+                const nameOf = (m: string) => m === 'dinheiro' ? 'Dinheiro' : m === 'pix' ? 'PIX' : m === 'debito' ? 'Débito' : m === 'credito' ? 'Crédito' : m === 'em_aberto' ? 'Em aberto' : m;
                 const colorOf = (m: string) => m === 'dinheiro' ? '#f59e0b' : m === 'pix' ? '#22c55e' : m === 'debito' ? '#06b6d4' : m === 'credito' ? '#8b5cf6' : '#9ca3af';
                 const methodText = parts.length > 1
                   ? parts.map((p) => `${nameOf(p.m)} ${BRL(p.v)}`).join(' + ')

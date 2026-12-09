@@ -1,11 +1,14 @@
 'use client';
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { BRL, receiptText, showToast, printReceiptText, maskCpf, maskPhone, norm } from '@/lib/utils';
+import { notaComMoeda } from '@/lib/moeda-nota';
+import { formatarMoeda, cambioValido, type Moeda } from '@/lib/moeda';
+import { BandeiraBrasil, BandeiraUruguai } from '@/components/MoedaSelector';
 import { parseAddress, flattenZones } from '@/lib/address';
 import { useScrollRail } from '@/lib/useScrollRail';
 import { ItemCard } from '@/components/ItemCard';
 import { PixQr } from '@/components/PixQr';
-import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye, Utensils, CheckCircle2, Check, ClipboardCopy } from 'lucide-react';
+import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye, Utensils, CheckCircle2, Check, ClipboardCopy, Clock } from 'lucide-react';
 import { PdvReceiveModal } from '@/components/PdvReceiveModal';
 
 const DELIVERY_ZONES_FALLBACK: Record<string, { name: string; fee: number }[]> = {
@@ -401,6 +404,11 @@ export default function PDV() {
   const [cart, setCart] = useState<any[]>(saved?.cart || []);
   const [type, setType] = useState(saved?.type || 'balcao');
   const [payment, setPayment] = useState(saved?.payment || 'pix');
+  // moeda em que o dinheiro é recebido (o pedido continua gravado em reais).
+  // Pesos só vale quando o pagamento tem parte em dinheiro: pix/cartão são
+  // sempre cobrados em reais.
+  const [moeda, setMoeda] = useState<Moeda>(saved?.moeda === 'UYU' ? 'UYU' : 'BRL');
+  const [uyuPorReal, setUyuPorReal] = useState(10);
   const [client, setClient] = useState(saved?.client || '');
   const [clientPhone, setClientPhone] = useState(saved?.clientPhone || '');
   const [clientCpf, setClientCpf] = useState(saved?.clientCpf || '');
@@ -452,9 +460,9 @@ export default function PDV() {
   const cats = useScrollRail<HTMLDivElement>();
 
   useEffect(() => {
-    const state = { cart, type, payment, client, clientPhone, clientCpf, orderNote, selectedTable, deliveryCity, deliveryBairro, deliveryStreet, deliveryNum, deliveryComp, feeOverride };
+    const state = { cart, type, payment, moeda, client, clientPhone, clientCpf, orderNote, selectedTable, deliveryCity, deliveryBairro, deliveryStreet, deliveryNum, deliveryComp, feeOverride };
     localStorage.setItem(PDV_STORAGE_KEY, JSON.stringify(state));
-  }, [cart, type, payment, client, clientPhone, clientCpf, orderNote, selectedTable, deliveryCity, deliveryBairro, deliveryStreet, deliveryNum, deliveryComp, feeOverride]);
+  }, [cart, type, payment, moeda, client, clientPhone, clientCpf, orderNote, selectedTable, deliveryCity, deliveryBairro, deliveryStreet, deliveryNum, deliveryComp, feeOverride]);
 
   useEffect(() => {
     fetch('/api/menu').then((r) => r.json()).then(setMenu);
@@ -467,6 +475,7 @@ export default function PDV() {
         debit: Number(s.cardFeeDebit ?? 1.9),
       });
       setPixAutoOn(!!(s.pixConfigured && s.pixEnabled));
+      setUyuPorReal(cambioValido(s.uyuPorReal) ?? 10);
     }).catch(() => {});
   }, []);
 
@@ -506,6 +515,28 @@ export default function PDV() {
     ? Math.round((sub + deliveryFee) * cardFeePct) / 100
     : 0;
   const total = Math.max(0, sub + deliveryFee + cardFee);
+  // Pagamento em aberto: só mesa, retirada e balcão (entrega é paga na entrega).
+  const emAberto = payment === 'em_aberto';
+  // Dinheiro é a única forma que pode ser recebida em pesos. No dividido vale
+  // quando alguma parcela em dinheiro tem valor.
+  const temDinheiro = !emAberto && (splitPayment
+    ? payments.some((p) => p.method === 'dinheiro' && Number(p.amount || 0) > 0)
+    : payment === 'dinheiro');
+  const emPesos = moeda === 'UYU' && temDinheiro;
+  const cambio = moeda === 'UYU' && uyuPorReal > 0 ? uyuPorReal : 1;
+  // o valor digitado em "recebido" segue a moeda escolhida; o servidor e a
+  // comanda trabalham sempre em reais.
+  const changeForBrl = changeFor > 0 ? Math.round((changeFor / cambio) * 100) / 100 : 0;
+
+  // sem dinheiro não existe pesos: volta para real (pix/cartão são em reais)
+  useEffect(() => {
+    if (!temDinheiro && moeda !== 'BRL') setMoeda('BRL');
+  }, [temDinheiro, moeda]);
+  // saiu da mesa/retirada/balcão: "em aberto" deixa de valer
+  useEffect(() => {
+    if (type === 'entrega' && payment === 'em_aberto') setPayment('pix');
+  }, [type, payment]);
+
   // PIX automatico: balcao, retirada e mesa do PDV abrem o QR na tela para o
   // cliente escanear. Pagamento dividido continua no fluxo manual.
   const pixAutoHere = payment === 'pix' && !splitPayment && (type === 'balcao' || type === 'retirada' || type === 'mesa');
@@ -563,12 +594,12 @@ export default function PDV() {
 
   const itemCount = cart.reduce((s: number, i: any) => s + i.qty, 0);
   const troco = (() => {
-    if (changeFor <= 0) return 0;
+    if (changeForBrl <= 0) return 0;
     if (splitPayment) {
-      const cashAmount = payments.find(p => p.method === 'dinheiro')?.amount || 0;
-      return Math.max(0, changeFor - cashAmount);
+      const cashAmount = payments.filter(p => p.method === 'dinheiro').reduce((s, p) => s + Number(p.amount || 0), 0);
+      return Math.max(0, changeForBrl - cashAmount);
     }
-    return payment === 'dinheiro' ? Math.max(0, changeFor - total) : 0;
+    return payment === 'dinheiro' ? Math.max(0, changeForBrl - total) : 0;
   })();
 
   const addToCartFromModal = (item: any) => {
@@ -643,8 +674,20 @@ export default function PDV() {
       : type === 'mesa' ? (tableObj?.number ? String(tableObj.number) : `Mesa ${selectedTable}`) : type.toUpperCase();
 
     const activePayments = payments.filter((p) => Number(p.amount || 0) > 0);
-    const paymentMethod = splitPayment ? activePayments.map(p => `${p.method}:${p.amount}`).join(',') : payment;
-    const splitNote = splitPayment ? `Pagamento dividido: ${activePayments.map(p => `${PAYMENT_OPTIONS.find(o => o.id === p.method)?.label || p.method} ${BRL(p.amount)}`).join(' + ')}` : '';
+    const paymentMethod = emAberto ? 'em_aberto' : (splitPayment ? activePayments.map(p => `${p.method}:${p.amount}`).join(',') : payment);
+    const splitNote = !emAberto && splitPayment ? `Pagamento dividido: ${activePayments.map(p => `${PAYMENT_OPTIONS.find(o => o.id === p.method)?.label || p.method} ${BRL(p.amount)}`).join(' + ')}` : '';
+    // recebido em dinheiro (a única parte que pode ser em pesos). No dividido é
+    // só a soma das parcelas em dinheiro.
+    const cashBrl = emAberto ? 0 : splitPayment
+      ? activePayments.filter(p => p.method === 'dinheiro').reduce((s, p) => s + Number(p.amount || 0), 0)
+      : (payment === 'dinheiro' ? total : 0);
+    const recebido = cashBrl > 0 && changeForBrl > 0 ? changeForBrl : undefined;
+    const baseNote = [orderNote, splitNote].filter(Boolean).join(' | ');
+    // dinheiro em pesos: guarda quantos $U entraram na gaveta. O pedido segue em
+    // reais; o marcador é o que o caixa usa para separar reais de pesos.
+    const noteFinal = emPesos && cashBrl > 0
+      ? notaComMoeda(baseNote, Math.round(cashBrl * uyuPorReal * 100) / 100, uyuPorReal)
+      : baseNote;
 
     const resp = await fetch('/api/orders', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -653,8 +696,8 @@ export default function PDV() {
         customerCpf: clientCpf || '',
         street: deliveryStreet, number: deliveryNum, complement: deliveryComp,
         district: deliveryBairro, addressText,
-        type, payment: paymentMethod, changeFor: (payment === 'dinheiro' || (splitPayment && payments.some(p => p.method === 'dinheiro'))) && changeFor > 0 ? changeFor : undefined,
-        subtotal: sub, deliveryFee, discount: 0, cardFee, source: 'pdv', note: [orderNote, splitNote].filter(Boolean).join(' | '),
+        type, payment: paymentMethod, changeFor: recebido,
+        subtotal: sub, deliveryFee, discount: 0, cardFee, source: 'pdv', note: noteFinal,
         tableId: type === 'mesa' ? selectedTable : undefined,
         pixAuto: wantPix,
         items: cart.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons || [], note: i.note || '' })),
@@ -679,8 +722,8 @@ export default function PDV() {
       payment: paymentMethod, subtotal: sub, fee: deliveryFee, discount: 0, cardFee,
       cardFeeLabel: `Taxa cartao ${String(cardFeePct).replace('.', ',')}%`,
       total: o.total,
-      addressText, type, changeFor: ((payment === 'dinheiro' || (splitPayment && payments.some(p => p.method === 'dinheiro'))) && changeFor > 0) ? changeFor : undefined,
-      note: [orderNote, splitNote].filter(Boolean).join(' | '),
+      addressText, type, changeFor: recebido,
+      note: noteFinal,
       width: '80mm' as const,
     };
     // comanda dupla: 2 vias identicas (1a e unica impressao da venda) — corte no meio
@@ -708,7 +751,9 @@ export default function PDV() {
     }
 
     // limpa o carrinho na hora: se algo falhar depois, nao da pra finalizar de novo
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false);
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
+    // "em aberto" vale só para a venda atual: a próxima começa escolhendo de novo
+    setPayment((p: string) => (p === 'em_aberto' ? 'pix' : p));
     // a taxa editada na mão vale só para esta venda: a próxima começa no padrão
     setCardFeePctOverride(null);
     setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null);
@@ -720,6 +765,8 @@ export default function PDV() {
     }
     if (o.cashRegisterOpen === false) {
       showToast(`Pedido #${o.number} criado, mas o CAIXA ESTA FECHADO — abra o caixa e registre a venda`, 'error');
+    } else if (emAberto) {
+      showToast(`Pedido #${o.number} criado — pagamento em aberto (receber no caixa)`, 'success', 6000);
     } else {
       showToast(`Venda #${o.number} finalizada: ${BRL(o.total)}`, 'success');
     }
@@ -755,7 +802,7 @@ export default function PDV() {
     const pending = pixPrintRef.current;
     pixPrintRef.current = null;
     setPixSale(null);
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false);
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
     setCardFeePctOverride(null);
     setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null);
     localStorage.removeItem(PDV_STORAGE_KEY);
@@ -800,7 +847,7 @@ export default function PDV() {
     const pending = pixPrintRef.current;
     pixPrintRef.current = null;
     setPixSale(null);
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false);
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
     setCardFeePctOverride(null);
     setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null);
     localStorage.removeItem(PDV_STORAGE_KEY);
@@ -1096,10 +1143,12 @@ export default function PDV() {
                 <div className="px-4 pt-4">
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-sm uppercase tracking-wider text-gray-500 font-bold">Pagamento</p>
-                        <button onClick={() => { setSplitPayment(!splitPayment); if (!splitPayment) setPayments([{ method: payment, amount: total }]); }}
-                      className="text-xs font-bold pdv-btn-hover px-3 py-1.5 rounded-lg" style={{ color: splitPayment ? '#fb7185' : '#6b7280' }}>
-                      {splitPayment ? '✕ Dividir' : '÷ Dividir conta'}
-                    </button>
+                    {!emAberto && (
+                      <button onClick={() => { setSplitPayment(!splitPayment); if (!splitPayment) setPayments([{ method: payment, amount: total }]); }}
+                        className="text-xs font-bold pdv-btn-hover px-3 py-1.5 rounded-lg" style={{ color: splitPayment ? '#fb7185' : '#6b7280' }}>
+                        {splitPayment ? '✕ Dividir' : '÷ Dividir conta'}
+                      </button>
+                    )}
                   </div>
                   {!splitPayment ? (
                     <>
@@ -1116,7 +1165,23 @@ export default function PDV() {
                             </button>
                           );
                         })}
+                        {type !== 'entrega' && (
+                          <button onClick={() => { setPayment(emAberto ? 'pix' : 'em_aberto'); setSplitPayment(false); setCardFeeOn(false); }}
+                            title="Criar o pedido sem pagamento: fica em A Receber até alguém receber"
+                            className="col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold pdv-btn-hover"
+                            style={emAberto
+                              ? { background: 'rgba(234,179,8,0.15)', color: '#facc15', border: '1px solid rgba(234,179,8,0.4)' }
+                              : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px dashed rgba(255,255,255,0.14)' }}>
+                            <Clock size={16} />
+                            {emAberto ? 'Pagamento em aberto — receber depois' : 'Deixar pagamento em aberto'}
+                          </button>
+                        )}
                       </div>
+                      {emAberto && (
+                        <p className="mt-2 text-[10px] leading-snug text-gray-500">
+                          O pedido entra na cozinha normal, mas <b style={{ color: '#facc15' }}>não entra no caixa</b> até o pagamento ser recebido.
+                        </p>
+                      )}
                       {cardFeePct > 0 && (
                         <button onClick={() => setCardFeeOn(!cardFeeOn)}
                           className="mt-2 w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200"
@@ -1173,22 +1238,50 @@ export default function PDV() {
                       </div>
                     </div>
                   )}
+                  {temDinheiro && !emAberto && (
+                    <div className="mt-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => setMoeda('BRL')} aria-pressed={!emPesos} title="Receber em reais"
+                          className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-black pdv-btn-hover transition-all"
+                          style={!emPesos
+                            ? { background: '#ffffff', color: '#0a0a0a', boxShadow: '0 2px 12px rgba(255,255,255,0.25)' }
+                            : { background: 'rgba(255,255,255,0.05)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <BandeiraBrasil /> Real (R$)
+                        </button>
+                        <button type="button" onClick={() => setMoeda('UYU')} aria-pressed={emPesos} title={`Receber em pesos uruguaios (1 R$ = ${uyuPorReal} $U)`}
+                          className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-black pdv-btn-hover transition-all"
+                          style={emPesos
+                            ? { background: '#ffffff', color: '#0a0a0a', boxShadow: '0 2px 12px rgba(255,255,255,0.25)' }
+                            : { background: 'rgba(255,255,255,0.05)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <BandeiraUruguai /> Pesos ($U)
+                        </button>
+                      </div>
+                      {emPesos && (
+                        <p className="mt-1.5 text-[10px] text-center" style={{ color: '#7dd3fc' }}>
+                          Recebendo em pesos: {formatarMoeda(total, 'UYU', uyuPorReal)} · câmbio 1 R$ = {uyuPorReal} $U
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Troco */}
                 {((payment === 'dinheiro' && !splitPayment) || (splitPayment && payments.some(p => p.method === 'dinheiro'))) && (
                   <div className="px-4 pt-4">
-                    <p className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-2">Troco</p>
+                    <p className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-2">
+                      Troco {emPesos && <span className="normal-case tracking-normal" style={{ color: '#7dd3fc' }}>· recebido em pesos</span>}
+                    </p>
                     <div className="flex gap-2 items-center">
                       <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">R$</span>
-                        <input type="number" value={changeFor || ''} onChange={(e) => setChangeFor(Number(e.target.value))} placeholder="Valor recebido"
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{emPesos ? '$U' : 'R$'}</span>
+                        <input type="number" value={changeFor || ''} onChange={(e) => setChangeFor(Number(e.target.value))} placeholder={emPesos ? 'Valor recebido em pesos' : 'Valor recebido'}
                           className="w-full pl-9 pr-3 py-3 rounded-xl text-sm outline-none" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
                       </div>
                       {changeFor > 0 && (
                         <div className="text-right">
                           <p className="text-xs text-gray-500">Troco</p>
-                          <p className="text-base font-black text-green-400">{BRL(troco)}</p>
+                          <p className="text-base font-black text-green-400">{formatarMoeda(troco, emPesos ? 'UYU' : 'BRL', uyuPorReal)}</p>
+                          {emPesos && <p className="text-[10px] text-gray-500">{BRL(troco)}</p>}
                         </div>
                       )}
                     </div>
@@ -1337,13 +1430,18 @@ export default function PDV() {
                 </div>
                 <div className="flex items-center justify-between mb-4">
                   <span className="text-2xl font-black text-white">Total</span>
-                  <span className="text-2xl font-black text-white">{BRL(total)}</span>
+                  <div className="text-right">
+                    <span className="block text-2xl font-black text-white">{BRL(total)}</span>
+                    {emPesos && <span className="block text-xs font-bold" style={{ color: '#7dd3fc' }}>{formatarMoeda(total, 'UYU', uyuPorReal)}</span>}
+                  </div>
                 </div>
                 <button onClick={() => (pixAutoHere ? startPix(total) : finish(true))}
                   disabled={!cart.length || finishing || (type === 'mesa' && !selectedTable) || (type === 'entrega' && (!deliveryCity || !deliveryBairro))}
                   className="w-full py-4 rounded-xl text-base font-bold text-white disabled:opacity-30 disabled:cursor-not-allowed pdv-btn-hover"
-                  style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
-                  {finishing ? 'Finalizando...' : pixAutoHere ? 'Gerar QR Code PIX' : 'Finalizar + Imprimir'}
+                  style={emAberto
+                    ? { background: 'linear-gradient(135deg, #ca8a04, #a16207)', boxShadow: '0 4px 20px rgba(202,138,4,0.3)' }
+                    : { background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
+                  {finishing ? 'Finalizando...' : emAberto ? 'Finalizar em aberto (a receber)' : pixAutoHere ? 'Gerar QR Code PIX' : 'Finalizar + Imprimir'}
                 </button>
                 {pixAutoHere && (
                   <>
