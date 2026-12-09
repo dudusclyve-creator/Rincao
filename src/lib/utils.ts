@@ -459,6 +459,11 @@ export function cashReceiptText(o: {
   totalExpected?: number;
   taxas?: number;
   informed: number; diff: number; byMethod: Record<string, number>; width?: '58mm' | '80mm';
+  // gaveta separada por moeda (pesos uruguaios) e contagem informada em pesos
+  cashReais?: number;
+  cashPesos?: number;
+  informedUyu?: number;
+  uyuPorReal?: number;
   driverTotal?: number;
   orderNumbers?: number[];
   driverBreakdown?: { name: string; total: number; paid: number; remaining: number }[];
@@ -505,8 +510,17 @@ export function cashReceiptText(o: {
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
   out.push(line);
   rowWrap('GAVETA (DINHEIRO)', BRL(o.expected)).forEach((l) => out.push(l));
+  if (o.cashPesos && o.cashPesos > 0) {
+    rowWrap('  em reais', BRL(o.cashReais || 0)).forEach((l) => out.push(l));
+    rowWrap('  em pesos', formatarPesoUruguaio(o.cashPesos)).forEach((l) => out.push(l));
+  }
   if (o.totalExpected !== undefined) rowWrap('Total geral', BRL(o.totalExpected)).forEach((l) => out.push(l));
   rowWrap('INFORMADO', BRL(o.informed)).forEach((l) => out.push(l));
+  if (o.informedUyu && o.informedUyu > 0) {
+    const rate = o.uyuPorReal && o.uyuPorReal > 0 ? o.uyuPorReal : 10;
+    rowWrap('  contado em pesos', formatarPesoUruguaio(o.informedUyu)).forEach((l) => out.push(l));
+    rowWrap('  pesos em reais', BRL(o.informedUyu / rate)).forEach((l) => out.push(l));
+  }
   rowWrap('DIFERENCA', (o.diff >= 0 ? '+' : '') + BRL(o.diff)).forEach((l) => out.push(l));
   if (o.driverTotal && o.driverTotal > 0) {
     const pend = o.driverBreakdown && o.driverBreakdown.length > 0

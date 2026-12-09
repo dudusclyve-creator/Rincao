@@ -52,7 +52,45 @@ export async function GET() {
   const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, include: { movements: true }, orderBy: { openedAt: 'desc' } });
   const last = await prisma.cashRegister.findMany({ include: { movements: true }, orderBy: { openedAt: 'desc' }, take: 10 });
   const turno = await prisma.setting.upsert({ where: { key: 'turno_number' }, update: {}, create: { key: 'turno_number', value: '1' } });
-  return NextResponse.json({ open, history: last, turno: Number(turno.value), checks: await readChecks(open?.id) });
+
+  // A observação do pedido guarda a moeda escolhida pelo cliente (pesos
+  // uruguaios). Vai junto de cada venda para o caixa separar o dinheiro físico.
+  const ids = Array.from(new Set(last.flatMap((r) => r.movements.map((m) => m.orderId)).filter(Boolean)));
+  const ords = ids.length
+    ? await prisma.order.findMany({ where: { id: { in: ids } }, select: { id: true, note: true } })
+    : [];
+  const notaPorId = new Map(ords.map((o) => [o.id, o.note]));
+  const annotate = (r: any) => r ? {
+    ...r,
+    movements: (r.movements || []).map((m: any) => ({ ...m, orderNote: notaPorId.get(m.orderId) || '' })),
+  } : r;
+
+  // Abertura e fechamento guardam a contagem em pesos no Setting (sem DDL).
+  const keys = last.flatMap((r) => [`cashOpenPesos:${r.id}`, `cashClose:${r.id}`]);
+  const rows = keys.length ? await prisma.setting.findMany({ where: { key: { in: keys } } }) : [];
+  const porChave = new Map(rows.map((r) => [r.key, r.value]));
+  const json = (k: string) => { try { return JSON.parse(porChave.get(k) || 'null'); } catch { return null; } };
+
+  const history = last.map((r) => {
+    const abre = json(`cashOpenPesos:${r.id}`);
+    return {
+      ...annotate(r),
+      initialUyu: Number(abre?.initialUyu || 0),
+      initialRate: Number(abre?.rate || 0),
+      closeMeta: json(`cashClose:${r.id}`),
+    };
+  });
+  const abreAtual = open ? json(`cashOpenPesos:${open.id}`) : null;
+  return NextResponse.json({
+    open: open ? {
+      ...annotate(open),
+      initialUyu: Number(abreAtual?.initialUyu || 0),
+      initialRate: Number(abreAtual?.rate || 0),
+    } : null,
+    history,
+    turno: Number(turno.value),
+    checks: await readChecks(open?.id),
+  });
 }
 
 // fecha todas as mesas em aberto (pedidos -> concluido, vendas -> caixa, mesa -> livre)
@@ -89,9 +127,20 @@ async function closeOpenTables(registerId: string, payment: string) {
 export async function POST(req: Request) {
   const b = await req.json();
   if (b.action === 'open') {
-    const r = await prisma.cashRegister.create({ data: { operator: b.operator, openedBy: b.operator, initial: Number(b.initial || 0) } });
+    // fundo de caixa pode vir em reais + pesos uruguaios; guarda o total em
+    // reais (moeda contábil) e a parte física em pesos no Setting
+    const rate = Math.max(0.01, Number(b.uyuPorReal) || 10);
+    const initialBrl = Math.max(0, Number(b.initialBrl ?? b.initial ?? 0));
+    const initialUyu = Math.max(0, Number(b.initialUyu || 0));
+    const initial = Math.round((initialBrl + initialUyu / rate) * 100) / 100;
+    const r = await prisma.cashRegister.create({ data: { operator: b.operator, openedBy: b.operator, initial } });
+    await prisma.setting.upsert({
+      where: { key: `cashOpenPesos:${r.id}` },
+      create: { key: `cashOpenPesos:${r.id}`, value: JSON.stringify({ initialBrl, initialUyu, rate }) },
+      update: { value: JSON.stringify({ initialBrl, initialUyu, rate }) },
+    });
     await prisma.notification.create({ data: { kind: 'caixa', text: `Caixa aberto por ${b.operator}` } });
-    return NextResponse.json(r);
+    return NextResponse.json({ ...r, initialUyu, initialRate: rate });
   }
   if (b.action === 'movement') {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
@@ -118,17 +167,50 @@ export async function POST(req: Request) {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
     if (!open) return NextResponse.json({ error: 'Nenhum caixa aberto' }, { status: 400 });
     const tablePayment = ['dinheiro', 'pix', 'debito', 'credito'].includes(b.tablePayment) ? b.tablePayment : 'dinheiro';
+
+    // Contagem em duas moedas: o operador informa quanto tem em reais e quanto
+    // tem em pesos; o total em reais usa o câmbio do dia.
+    const rate = Math.max(0.01, Number(b.uyuPorReal) || 10);
+    const countedBrl = Math.max(0, Number(b.informedBrl ?? b.informed ?? 0));
+    const countedUyu = Math.max(0, Number(b.informedUyu || 0));
+    const informed = Math.round((countedBrl + countedUyu / rate) * 100) / 100;
+    const justification = String(b.justification || '').trim();
+
     const closed = await closeOpenTables(open.id, tablePayment);
     const reg = await prisma.cashRegister.findUnique({ where: { id: open.id }, include: { movements: true } });
-    const movements = reg?.movements || [];
+    // cada venda leva a nota do pedido para o cupom separar dinheiro em reais/pesos
+    const movIds = Array.from(new Set((reg?.movements || []).map((m) => m.orderId).filter(Boolean)));
+    const movOrders = movIds.length ? await prisma.order.findMany({ where: { id: { in: movIds } }, select: { id: true, note: true } }) : [];
+    const notaMov = new Map(movOrders.map((o) => [o.id, o.note]));
+    const movements = (reg?.movements || []).map((m) => ({ ...m, orderNote: notaMov.get(m.orderId) || '' }));
     const vendas = movements.filter((m) => m.kind === 'venda').reduce((s, m) => s + m.amount, 0);
     const { total: totalExpected, cash: expected } = expectedOf(open.initial, movements);
-    const informed = Number(b.informed || 0);
+    const cashDiff = Math.round((informed - expected) * 100) / 100;
     const r = await prisma.cashRegister.update({ where: { id: open.id }, data: { status: 'fechado', closedAt: new Date(), informed, expected } });
+    const closeMeta = {
+      countedBrl: Math.round(countedBrl * 100) / 100,
+      countedUyu: Math.round(countedUyu * 100) / 100,
+      rate,
+      informed,
+      expectedCash: expected,
+      diffCash: cashDiff,
+      justification,
+      at: new Date().toISOString(),
+    };
+    await prisma.setting.upsert({
+      where: { key: `cashClose:${open.id}` },
+      create: { key: `cashClose:${open.id}`, value: JSON.stringify(closeMeta) },
+      update: { value: JSON.stringify(closeMeta) },
+    });
     if (closed.closedTables > 0) {
       await prisma.notification.create({ data: { kind: 'mesas', text: `${closed.closedTables} mesa(s) fechadas automaticamente no fechamento do caixa` } });
     }
-    return NextResponse.json({ ...r, expected, totalExpected, informed, diff: informed - expected, vendas, movements, closedTables: closed.closedTables, closedTableSales: closed.sales });
+    return NextResponse.json({
+      ...r, expected, totalExpected, informed, diff: informed - expected,
+      informedBrl: closeMeta.countedBrl, informedUyu: closeMeta.countedUyu, rate,
+      cashExpected: expected, cashDiff, justification,
+      vendas, movements, closedTables: closed.closedTables, closedTableSales: closed.sales,
+    });
   }
   if (b.action === 'new_turno') {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
