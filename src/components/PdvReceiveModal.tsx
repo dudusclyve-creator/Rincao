@@ -56,6 +56,7 @@ export function PdvReceiveModal({ onClose }: { onClose: () => void }) {
                   {o.type === 'entrega' ? 'Entrega' : o.type === 'retirada' ? 'Retirada' : o.type === 'mesa' ? 'Mesa' : o.type === 'local' ? 'Local' : 'Balcão'}
                   {' • '}{String(o.payment || '').includes(',') ? 'dividido'
                     : o.status === 'aguardando_pagamento' || o.pixStatus === 'pending' ? 'PIX aguardando'
+                    : o.payment === 'em_aberto' ? 'Em aberto'
                     : (o.payment || '').toUpperCase() || '—'}
                   {' • '}{new Date(o.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                 </p>

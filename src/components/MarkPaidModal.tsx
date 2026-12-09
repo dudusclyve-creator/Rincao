@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Banknote, CreditCard, Smartphone, X } from 'lucide-react';
 import { BRL } from '@/lib/utils';
 import { cambioValido, formatarMoeda, type Moeda } from '@/lib/moeda';
+import { moedaDaNota } from '@/lib/moeda-nota';
 import { BandeiraBrasil, BandeiraUruguai } from '@/components/MoedaSelector';
 
 // Confirma na mao o pagamento de um pedido (Pedidos e PDV). Sem Mercado Pago,
@@ -23,7 +24,9 @@ export function MarkPaidModal({ order, onDone, onClose }: {
   const [method, setMethod] = useState(initial);
   // moeda do dinheiro recebido: o pedido continua em reais, o marcador na
   // observação é que diz ao caixa quantos pesos entraram na gaveta.
-  const [moeda, setMoeda] = useState<Moeda>('BRL');
+  // mantém a moeda já escolhida no PDV (marcador na observação): senão o
+  // "receber" apagaria a informação de que o dinheiro entrou em pesos.
+  const [moeda, setMoeda] = useState<Moeda>(moedaDaNota(order?.note) ? 'UYU' : 'BRL');
   const [uyuPorReal, setUyuPorReal] = useState(10);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
