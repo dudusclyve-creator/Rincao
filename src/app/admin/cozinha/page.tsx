@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { ChefHat, AlertTriangle, Flame, Timer, MessageSquare, PlusCircle, CheckCircle2, ChevronDown, ChevronUp, Bike, ShoppingBag, Utensils, ReceiptText, User, Lock, Printer } from 'lucide-react';
 import { PageLoading } from '@/components/PageLoading';
+import { notaVisivel } from '@/lib/utils';
 
 const STATUS_NEXT: Record<string, string> = { confirmado: 'preparo', preparo: 'pronto' };
 const STATUS_LABEL: Record<string, string> = { confirmado: 'A PREPARAR', preparo: 'EM PREPARO', pronto: 'PRONTO' };
@@ -185,7 +186,8 @@ export default function Cozinha() {
           const next = STATUS_NEXT[o.status];
           const sColor = STATUS_COLOR[o.status] || '#f59e0b';
           const type = TYPE_META[o.type] || TYPE_META.balcao;
-          const hasObs = !!o.note || o.items?.some((it: any) => it.note);
+          const obs = notaVisivel(o.note);
+          const hasObs = !!obs || o.items?.some((it: any) => it.note);
 
           return (
             <div key={o.id} className="rounded-xl overflow-hidden transition-all duration-300"
@@ -217,13 +219,13 @@ export default function Cozinha() {
               </div>
 
               {/* Order obs - emphasis */}
-              {o.note && (
+              {obs && (
                 <div className="mx-4 mt-3 rounded-xl px-3 py-2.5 flex items-start gap-2"
                   style={{ background: 'rgba(245,158,11,0.15)', border: '2px solid rgba(245,158,11,0.5)' }}>
                   <MessageSquare size={16} className="shrink-0 mt-0.5" style={{ color: '#f59e0b' }} />
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-wider" style={{ color: '#f59e0b' }}>Observação do pedido</p>
-                    <p className="text-sm font-bold text-white">{o.note}</p>
+                    <p className="text-sm font-bold text-white">{obs}</p>
                   </div>
                 </div>
               )}
@@ -347,8 +349,8 @@ export default function Cozinha() {
                           </div>
                         );
                       })}
-                      {o.note && (
-                        <p className="text-[11px] font-black pt-1 flex items-start gap-1" style={{ color: '#fbbf24' }}><AlertTriangle size={11} className="mt-0.5 shrink-0" /> {o.note}</p>
+                      {notaVisivel(o.note) && (
+                        <p className="text-[11px] font-black pt-1 flex items-start gap-1" style={{ color: '#fbbf24' }}><AlertTriangle size={11} className="mt-0.5 shrink-0" /> {notaVisivel(o.note)}</p>
                       )}
                       {o.customerName && (
                         <p className="text-xs font-black text-gray-300 pt-1 flex items-center gap-1"><User size={11} /> {o.customerName}</p>

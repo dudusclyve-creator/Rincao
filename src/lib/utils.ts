@@ -15,6 +15,20 @@ export function coordsFromNote(note?: string | null): Coords | null {
   const lng = Number(m[2]);
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
+// Tira o "GPS lat,lng" da observação: é marcador interno (o mapa já usa as
+// coordenadas), não pode sair na comanda nem para o cliente.
+export function notaSemGps(nota?: string | null): string {
+  return String(nota || '')
+    .replace(/(?:^|\s*\|\s*)GPS\s*-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?(?=\s*$|\s*\|)/gi, ' ')
+    .replace(/\s*\|\s*\|/g, ' | ')
+    .replace(/^\s*\|/, '')
+    .replace(/\|\s*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+// Observação como pode aparecer para o cliente/cozinha/comanda: sem marcador
+// de moeda e sem as coordenadas.
+export const notaVisivel = (nota?: string | null) => notaSemGps(notaSemMoeda(nota));
 // Link do Google Maps: usa o ponto exato quando existe, senão o endereço digitado.
 export const mapsRouteLink = (destination?: string | null, coords?: Coords | null) => {
   const q = coords ? formatCoords(coords) : String(destination || '').trim();
@@ -165,7 +179,7 @@ export function buildWhatsMessage(o: {
     it.addons.forEach((a) => L.push(`• ${titleCase(a.name)}${a.price ? ` (+${BRL(a.price)})` : ''}`));
     L.push('');
   });
-  const obsWhats = notaSemMoeda(o.note);
+  const obsWhats = notaVisivel(o.note);
   if (obsWhats) { L.push('*OBSERVAÇÃO:*'); L.push(obsWhats); L.push(''); }
   L.push('*ENTREGA:*');
   L.push(o.addressText || 'Retirada / consumo no local');
@@ -419,7 +433,7 @@ export function receiptText(o: {
     });
     if (it.note) wrapWords(`  obs: ${it.note}`, '  ').forEach((l) => out.push(l));
   });
-  const obsPrint = notaSemMoeda(o.note);
+  const obsPrint = notaVisivel(o.note);
   if (obsPrint) wrapWords(`OBS: ${obsPrint}`, '  ').forEach((l) => out.push(l));
   out.push(line);
   rowWrap('Subtotal', BRL(o.subtotal)).forEach((l) => out.push(l));

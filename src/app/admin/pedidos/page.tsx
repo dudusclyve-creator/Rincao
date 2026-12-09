@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote } from '@/lib/utils';
+import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
-import { notaSemMoeda, moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
+import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
@@ -125,7 +125,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
-  const obsSemGps = notaSemMoeda(String(o.note || '').replace(/\s*\|\s*GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+/i, '').replace(/^GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+$/i, '').trim());
+  const obsSemGps = notaVisivel(o.note);
   // cliente que escolheu pagar em pesos uruguaios (marcador no pedido)
   const pesoNota = moedaDaNota(o.note);
   const typeBadge = TYPE_BADGE[orderType];
