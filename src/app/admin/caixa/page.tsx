@@ -1419,6 +1419,7 @@ export default function Caixa() {
                   ? parts.map((p) => `${nameOf(p.m)} ${BRL(p.v)}`).join(' + ')
                   : (rawPay ? nameOf(parts[0]?.m || rawPay) : 'Não definido');
                 const methodColor = parts.length > 1 ? '#a78bfa' : colorOf(parts[0]?.m || rawPay);
+                const pesoReceber = moedaDaNota(o.note);
                 return (
                   <div key={o.id} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl"
                     style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1444,6 +1445,11 @@ export default function Caixa() {
                         style={{ color: methodColor, background: `${methodColor}18`, border: `1px solid ${methodColor}35` }}>
                         {methodText}
                       </span>
+                      {pesoReceber && (
+                        <p className="text-[9px] font-bold mt-0.5" style={{ color: '#60a5fa' }}>
+                          Paga {formatarPesoUruguaio(pesoReceber.totalUyu)}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );

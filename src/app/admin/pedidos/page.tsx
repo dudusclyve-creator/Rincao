@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
-import { notaSemMoeda } from '@/lib/moeda-nota';
+import { notaSemMoeda, moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
@@ -125,6 +125,8 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
   const obsSemGps = notaSemMoeda(String(o.note || '').replace(/\s*\|\s*GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+/i, '').replace(/^GPS\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+$/i, '').trim());
+  // cliente que escolheu pagar em pesos uruguaios (marcador no pedido)
+  const pesoNota = moedaDaNota(o.note);
   const typeBadge = TYPE_BADGE[orderType];
   const isEnded = o.status === 'concluido' || o.status === 'cancelado';
   const endTimeMs = o.endedAt ? new Date(o.endedAt).getTime() : Date.now();
@@ -221,6 +223,13 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
         {troco > 0 && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
             <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> Troco {BRL(o.changeFor)} ({BRL(troco)})</span>
+          </div>
+        )}
+        {pesoNota && (
+          <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.28)' }}>
+            <span className="text-[10px] font-bold" style={{ color: '#60a5fa' }}>
+              <Banknote size={10} className="inline-block align-[-1px]" /> Cliente paga em pesos: {formatarPesoUruguaio(pesoNota.totalUyu)} <span className="text-gray-400">(1 R$ = {pesoNota.rate} $U)</span>
+            </span>
           </div>
         )}
 
