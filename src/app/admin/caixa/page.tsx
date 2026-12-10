@@ -622,6 +622,7 @@ export default function Caixa() {
           customer: ord?.customerName || '',
           amount: Number(m.amount || 0),
           time: m.createdAt,
+          isPix: String(m.method || '').toLowerCase().includes('pix'),
         };
       })
       .sort((a: any, b: any) => new Date(b.time).getTime() - new Date(a.time).getTime());
@@ -1451,7 +1452,7 @@ export default function Caixa() {
                         <p className="text-[12px] font-bold text-white truncate">{t.customer || 'Troco enviado'}</p>
                         <p className="text-[10px] flex items-center gap-1.5 flex-wrap leading-tight mt-0.5" style={{ color: '#6b7280' }}>
                           <Clock size={9} /> {new Date(t.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                          <span className="font-bold" style={{ color: '#f59e0b' }}>• dinheiro ficou na gaveta</span>
+                          <span className="font-bold" style={{ color: '#f59e0b' }}>• {t.isPix ? 'saiu do PIX, ficou na gaveta' : 'saiu da gaveta'}</span>
                         </p>
                       </div>
                       <div className="text-right shrink-0">
