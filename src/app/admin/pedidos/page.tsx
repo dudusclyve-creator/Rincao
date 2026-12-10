@@ -4,7 +4,7 @@ import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, m
 import { printDanfe } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
-import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins } from 'lucide-react';
+import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
 import { MarkPaidModal } from '@/components/MarkPaidModal';
 import { PageLoading } from '@/components/PageLoading';
@@ -130,7 +130,7 @@ function trocoDoPedido(o: any) {
   return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
 }
 
-function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, draggable, onDragStart, onDragEnd }: any) {
+function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, onSendDriver, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
@@ -147,8 +147,6 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   const wasOverdue = o.status === 'concluido' && o.endedAt ? elapsed > 45 : false;
   // telefone do cliente: usa o do pedido e, se faltar, o do cadastro
   const waPhone = String(o.customerPhone || o.customer?.phone || '').replace(/\D/g, '');
-
-  const troco = trocoDoPedido(o);
 
   return (
     <div
@@ -223,21 +221,6 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             </div>
           );
         })()}
-        {(troco > 0 || Number(o.trocoPix) > 0) && (
-          <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
-            <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> {troco > 0 ? `Troco ${BRL(o.changeFor)} (${BRL(troco)})` : `Troco ${BRL(Number(o.trocoPix))}`}</span>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onTrocoPix?.(o, troco); }}
-              title={Number(o.trocoPix) > 0 ? 'Troco enviado em PIX — clique para desfazer' : 'Marcar que o troco foi enviado em PIX (o dinheiro fica na gaveta)'}
-              className="ml-auto shrink-0 px-2 py-0.5 rounded text-[9px] font-black whitespace-nowrap transition-all hover:brightness-110 active:scale-95"
-              style={Number(o.trocoPix) > 0
-                ? { background: 'rgba(34,197,94,0.18)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.4)' }
-                : { background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.4)' }}>
-              {Number(o.trocoPix) > 0 ? `Em PIX ${BRL(Number(o.trocoPix))}` : 'Troco em PIX'}
-            </button>
-          </div>
-        )}
         {pesoNota && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.28)' }}>
             <span className="text-[10px] font-bold" style={{ color: '#60a5fa' }}>
@@ -362,12 +345,12 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
           </button>
         )}
         <div className="flex-1" />
-        {troco <= 0 && Number(o.trocoPix) <= 0 && o.status !== 'cancelado' && (
-          <button title="Troco enviado em PIX (sai do PIX e o dinheiro fica na gaveta)"
-            onClick={(e) => { e.stopPropagation(); onTrocoPix?.(o, 0); }}
+        {o.type === 'entrega' && o.driverId && (
+          <button title="Enviar ponto do mapa no WhatsApp do entregador"
+            onClick={(e) => { e.stopPropagation(); onSendDriver?.(o); }}
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110"
-            style={{ background: 'rgba(245,158,11,0.15)', color: '#f59e0b' }}>
-            <HandCoins size={13} />
+            style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>
+            <Send size={13} />
           </button>
         )}
         {(o.nfeStatus || o.status !== 'cancelado') && (
@@ -597,6 +580,42 @@ export default function Pedidos() {
     }
   };
 
+  // Manda o ponto exato do pedido para o WhatsApp do entregador. O número é o
+  // cadastrado na aba Entregas (nome + telefone).
+  const enviarPontoEntregador = (o: any, driverId?: string) => {
+    const id = driverId || o.driverId;
+    const driver = (drivers as any[]).find((d: any) => d.id === id);
+    if (!driver) { showToast('Despache o pedido para um entregador primeiro', 'error'); return; }
+    if (!String(driver.phone || '').replace(/\D/g, '')) {
+      showToast(`Cadastre o telefone de ${driver.name} na aba Entregas`, 'error');
+      return;
+    }
+    const coords = coordsFromNote(o.note);
+    const addr = String(o.addressText || '').trim();
+    const payName = (m: string) => PAY_METHODS.find((x) => x.id === m)?.label || (m === 'em_aberto' ? 'Em aberto' : m);
+    const pay = String(o.payment || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => {
+        const i = p.lastIndexOf(':');
+        if (i > 0) return `${payName(p.slice(0, i))} ${BRL(Number(p.slice(i + 1)) || 0)}`;
+        return payName(p);
+      })
+      .join(' + ');
+    const troco = trocoDoPedido(o);
+    const lines = [`Pedido #${o.number} - Rincão Lanches`, `Cliente: ${o.customerName || ''}`];
+    if (o.customerPhone) lines.push(`Telefone: ${formatPhone(o.customerPhone)}`);
+    if (addr) lines.push(`Endereço: ${addr}`);
+    lines.push(`Ponto no mapa: ${mapsRouteLink(addr, coords)}`);
+    lines.push(`Valor: ${BRL(o.total)}${pay ? ` (${pay})` : ''}${o.paidAt ? ' - pago' : ''}`);
+    if (troco > 0) lines.push(`Levar troco para ${BRL(o.changeFor)} (troco de ${BRL(troco)})`);
+    const obs = notaVisivel(o.note).replace(/Motoboy:\s*[^|]*/i, '').replace(/\s{2,}/g, ' ').trim();
+    if (obs) lines.push(`Obs.: ${obs}`);
+    openWhatsApp(driver.phone, lines.join('\n'));
+    showToast(`Ponto do pedido #${o.number} enviado para ${driver.name}`, 'success');
+  };
+
   const print = async (o: any) => {
     const met = String(o.payment || '').split(',')[0].split(':')[0];
     // usa o percentual que realmente foi cobrado no pedido (pode ter sido
@@ -613,6 +632,7 @@ export default function Pedidos() {
       payment: o.payment, subtotal: o.subtotal, fee: o.deliveryFee, discount: o.discount, total: o.total,
       cardFee: o.cardFee, cardFeeLabel,
       addressText: o.addressText, type: o.type, driverName: o.driver?.name, motoboy: (o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim(), changeFor: o.changeFor,
+      trocoPix: Number(o.trocoPix) || 0,
       note: o.note || '',
       width: '80mm' as const,
     };
@@ -902,7 +922,7 @@ export default function Pedidos() {
               {col.orders.map((o) => (
                 <OrderCard
                   key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder}
-                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido}
+                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador}
                   draggable onDragStart={setDragId} onDragEnd={() => { setDragId(null); setDragOverCol(null); }}
                 />
               ))}
@@ -942,7 +962,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {concluidos.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {concluidos.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} draggable={false} />
               ))}
             </div>
           </div>
@@ -956,7 +976,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {cancelados.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {cancelados.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} draggable={false} />
               ))}
             </div>
           </div>
@@ -1330,6 +1350,11 @@ export default function Pedidos() {
                   className="w-full px-3 py-3 rounded-xl text-sm outline-none transition-all duration-200 hover:border-white/20 focus:border-amber-400/50" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#f0e8e0' }} />
               </div>
             )}
+            <button disabled={!selectedDriver} onClick={() => enviarPontoEntregador(dispatchOrder, selectedDriver)}
+              className="w-full mb-2 rounded-xl py-2.5 text-[11px] font-bold disabled:opacity-40 transition-all hover:brightness-110 active:scale-[0.99]"
+              style={{ background: 'rgba(34,197,94,0.14)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.35)' }}>
+              <span className="inline-flex items-center gap-1.5"><Send size={12} /> Enviar ponto no WhatsApp</span>
+            </button>
             <div className="flex gap-2">
               <button onClick={() => setDispatchOrder(null)} className="flex-1 rounded-xl py-2.5 text-[11px] font-bold transition-all hover:scale-[1.02]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Cancelar</button>
               <button disabled={!selectedDriver} onClick={() => { setConfirmPopup(dispatchOrder); }} className="flex-1 rounded-xl py-2.5 text-[11px] font-bold text-white disabled:opacity-40 transition-all hover:brightness-110 active:scale-95" style={{ background: '#22c55e' }}>Confirmar envio</button>
@@ -1505,6 +1530,12 @@ export default function Pedidos() {
                 <button onClick={() => { setCtxMenu(null); openPix(o); }}
                   className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
                   <QrCode size={12} color="#4ade80" /> Gerar QR PIX (sem taxa)
+                </button>
+              )}
+              {o.type === 'entrega' && o.driverId && (
+                <button onClick={() => { setCtxMenu(null); enviarPontoEntregador(o); }}
+                  className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
+                  <Send size={12} color="#4ade80" /> Enviar ponto ao entregador
                 </button>
               )}
               <button onClick={() => { setCtxMenu(null); print(o); }}

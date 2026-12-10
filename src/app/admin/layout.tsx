@@ -106,6 +106,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         cardFee: order.cardFee, cardFeeLabel,
         addressText: order.addressText, type: order.type, driverName: order.driver?.name,
         motoboy: (order.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim(), changeFor: order.changeFor,
+        trocoPix: Number((order as any).trocoPix || 0),
         note: order.note || '', width: '80mm' as const,
       };
       const comanda = receiptText(base);

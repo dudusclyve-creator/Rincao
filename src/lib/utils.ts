@@ -295,6 +295,8 @@ export function receiptText(o: {
   payment: string; subtotal: number; fee: number; discount: number; total: number;
   cardFee?: number; cardFeeLabel?: string;
   addressText?: string; driverName?: string; motoboy?: string; changeFor?: number | null;
+  // troco devolvido pelo PIX (transferência): sai do PIX e o dinheiro fica na gaveta
+  trocoPix?: number;
   type?: string; note?: string;
   width?: '58mm' | '80mm';
 }) {
@@ -452,9 +454,16 @@ export function receiptText(o: {
     out.push(c(rotuloPag));
     pagamentos.forEach((l) => out.push(c(`  ${l}`)));
   }
-  if (troco > 0) {
-    rowWrap('Recebido', BRL(o.changeFor!)).forEach((l) => out.push(l));
-    rowWrap('TROCO', BRL(troco)).forEach((l) => out.push(l));
+  const trocoPixVal = Math.round(Number(o.trocoPix || 0) * 100) / 100;
+  if (troco > 0 || trocoPixVal > 0) {
+    if (o.changeFor && o.changeFor > 0) rowWrap('Recebido', BRL(o.changeFor)).forEach((l) => out.push(l));
+    if (trocoPixVal > 0 && trocoPixVal >= troco - 0.005) {
+      // troco inteiro saiu pelo PIX: deixa claro na comanda
+      rowWrap('TROCO EM PIX', BRL(trocoPixVal)).forEach((l) => out.push(l));
+    } else {
+      if (troco > 0) rowWrap('TROCO', BRL(troco)).forEach((l) => out.push(l));
+      if (trocoPixVal > 0) rowWrap('TROCO EM PIX', BRL(trocoPixVal)).forEach((l) => out.push(l));
+    }
   }
   out.push(line);
   const bye = 'Obrigado pela preferencia!';

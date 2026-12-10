@@ -734,6 +734,7 @@ export default function PDV() {
       cardFeeLabel: `Taxa cartao ${String(cardFeePct).replace('.', ',')}%`,
       total: o.total,
       addressText, type, changeFor: recebido,
+      trocoPix: trocoPix && troco > 0 ? troco : 0,
       note: noteFinal,
       width: '80mm' as const,
     };
