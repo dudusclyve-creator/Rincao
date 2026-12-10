@@ -221,6 +221,27 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             </div>
           );
         })()}
+        {(() => {
+          // Troco pedido pelo cliente (cliente paga com X e quer troco) e, quando
+          // o operador marca no clique direito, o selo verde de que saiu em PIX.
+          const trocoPedido = trocoDoPedido(o);
+          const trocoPixVal = Math.round((Number(o.trocoPix) || 0) * 100) / 100;
+          if (trocoPedido <= 0 && trocoPixVal <= 0) return null;
+          return (
+            <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
+              <span className="text-[10px] font-bold min-w-0 truncate" style={{ color: '#f59e0b' }} title={trocoPedido > 0 ? `Cliente paga com ${BRL(o.changeFor)} e recebe ${BRL(trocoPedido)} de troco` : undefined}>
+                <Banknote size={10} className="inline-block align-[-1px]" />{' '}
+                {trocoPedido > 0 ? `Troco ${BRL(o.changeFor)} (${BRL(trocoPedido)})` : `Troco ${BRL(trocoPixVal)}`}
+              </span>
+              {trocoPixVal > 0 && (
+                <span className="ml-auto shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black whitespace-nowrap"
+                  style={{ background: 'rgba(34,197,94,0.18)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.4)' }}>
+                  <CheckCircle2 size={8} /> {o.status === 'concluido' ? 'Troco em PIX' : 'em PIX'}
+                </span>
+              )}
+            </div>
+          );
+        })()}
         {pesoNota && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.28)' }}>
             <span className="text-[10px] font-bold" style={{ color: '#60a5fa' }}>
