@@ -4,7 +4,7 @@ import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, m
 import { printDanfe } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
-import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer } from 'lucide-react';
+import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
 import { MarkPaidModal } from '@/components/MarkPaidModal';
 import { PageLoading } from '@/components/PageLoading';
@@ -121,6 +121,15 @@ function payToString(parts: { method: string; amount: number }[]): string {
     .join(',');
 }
 
+function trocoDoPedido(o: any) {
+  if (!o.changeFor || o.changeFor <= 0) return 0;
+  if (o.payment?.includes(',')) {
+    const cashAmount = o.payment.split(',').filter((p: string) => p.startsWith('dinheiro:')).reduce((s: number, p: string) => s + Number(p.split(':')[1] || 0), 0);
+    return Math.max(0, o.changeFor - cashAmount);
+  }
+  return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
+}
+
 function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
@@ -139,14 +148,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   // telefone do cliente: usa o do pedido e, se faltar, o do cadastro
   const waPhone = String(o.customerPhone || o.customer?.phone || '').replace(/\D/g, '');
 
-  const troco = (() => {
-    if (!o.changeFor || o.changeFor <= 0) return 0;
-    if (o.payment?.includes(',')) {
-      const cashAmount = o.payment.split(',').filter((p: string) => p.startsWith('dinheiro:')).reduce((s: number, p: string) => s + Number(p.split(':')[1] || 0), 0);
-      return Math.max(0, o.changeFor - cashAmount);
-    }
-    return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
-  })();
+  const troco = trocoDoPedido(o);
 
   return (
     <div
@@ -221,9 +223,9 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             </div>
           );
         })()}
-        {troco > 0 && (
+        {(troco > 0 || Number(o.trocoPix) > 0) && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
-            <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> Troco {BRL(o.changeFor)} ({BRL(troco)})</span>
+            <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> {troco > 0 ? `Troco ${BRL(o.changeFor)} (${BRL(troco)})` : `Troco ${BRL(Number(o.trocoPix))}`}</span>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onTrocoPix?.(o, troco); }}
@@ -360,6 +362,14 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
           </button>
         )}
         <div className="flex-1" />
+        {troco <= 0 && Number(o.trocoPix) <= 0 && o.status !== 'cancelado' && (
+          <button title="Troco enviado em PIX (sai do PIX e o dinheiro fica na gaveta)"
+            onClick={(e) => { e.stopPropagation(); onTrocoPix?.(o, 0); }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110"
+            style={{ background: 'rgba(245,158,11,0.15)', color: '#f59e0b' }}>
+            <HandCoins size={13} />
+          </button>
+        )}
         {(o.nfeStatus || o.status !== 'cancelado') && (
           <button
             title={
@@ -435,6 +445,9 @@ export default function Pedidos() {
   // Janela propria para emitir/cancelar nota: o confirm()/prompt() do sistema
   // travava o teclado no app portatil.
   const [nfeDialog, setNfeDialog] = useState<{ order: any; mode: 'emit' | 'cancel' } | null>(null);
+  // troco em PIX a partir do card: quando o pedido não tem o valor do troco
+  // calculado (changeFor vazio), pede o valor numa janela própria.
+  const [trocoPixDialog, setTrocoPixDialog] = useState<{ order: any; amount: string } | null>(null);
   const [nfeMotivo, setNfeMotivo] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   // pedido vindo do caixa (?pedido=123): abre, rola até ele e destaca
@@ -497,21 +510,29 @@ export default function Pedidos() {
 
   // Marca/desmarca o troco do pedido como enviado em PIX: sai do PIX e o
   // dinheiro recebido fica na gaveta. Aparece no caixa (Pedidos em PIX).
-  const trocoPixDoPedido = async (o: any, amount: number) => {
-    const marcado = Number(o.trocoPix || 0) > 0;
-    const payload = marcado
+  const gravarTrocoPix = async (o: any, amount: number, desfazer = false) => {
+    const payload = desfazer
       ? { action: 'unmovement', kind: 'troco', orderId: o.id }
       : { action: 'movement', kind: 'troco', method: 'pix', amount, orderId: o.id, reason: `Troco pedido #${o.number} (PIX)` };
     const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then((x) => x.json()).catch(() => null);
     if (!r || r.error) {
       showToast(r?.error || 'Nao foi possivel marcar o troco em PIX', 'error');
-      return;
+      return false;
     }
-    const upd = { ...(ordersRef.current.get(o.id) || o), trocoPix: marcado ? 0 : amount };
+    const upd = { ...(ordersRef.current.get(o.id) || o), trocoPix: desfazer ? 0 : amount };
     ordersRef.current.set(o.id, upd);
     setOrders((prev) => prev.map((x: any) => (x.id === o.id ? upd : x)));
-    showToast(marcado ? 'Troco em PIX desfeito' : `Troco de ${BRL(amount)} marcado como PIX`, 'success');
+    showToast(desfazer ? 'Troco em PIX desfeito' : `Troco de ${BRL(amount)} marcado como PIX`, 'success');
+    return true;
+  };
+
+  // Clique no card: já marcado desfaz; com valor calculado marca direto;
+  // sem valor (pedido sem "troco para") abre a janela para informar o troco.
+  const trocoPixDoPedido = (o: any, amount: number) => {
+    if (Number(o.trocoPix || 0) > 0) { void gravarTrocoPix(o, Number(o.trocoPix), true); return; }
+    if (amount > 0) { void gravarTrocoPix(o, amount); return; }
+    setTrocoPixDialog({ order: o, amount: '' });
   };
 
   // Lê o número do pedido da URL (link vindo da conferência do caixa).
@@ -1418,6 +1439,51 @@ export default function Pedidos() {
         </div>
       )}
 
+      {trocoPixDialog && (
+        <div className="fixed inset-0 z-[66] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)' }} onClick={() => setTrocoPixDialog(null)}>
+          <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="text-center mb-4">
+              <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(245,158,11,0.15)' }}>
+                <HandCoins size={24} className="text-amber-400" />
+              </div>
+              <h3 className="font-black text-lg text-white">Troco em PIX</h3>
+              <p className="text-[12px] mt-1" style={{ color: '#8a7a6a' }}>Pedido #{trocoPixDialog.order.number} · {BRL(trocoPixDialog.order.total)}</p>
+            </div>
+            <label className="label">Valor do troco devolvido</label>
+            <div className="relative mb-2">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold" style={{ color: '#8a7a6a' }}>R$</span>
+              <input
+                type="number" step="0.01" min="0" inputMode="decimal" autoFocus
+                value={trocoPixDialog.amount}
+                onChange={(e) => setTrocoPixDialog({ ...trocoPixDialog, amount: e.target.value })}
+                placeholder="0,00"
+                className="w-full pl-11 pr-4 py-3.5 rounded-xl text-lg font-black outline-none"
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#f0e8e0' }}
+              />
+            </div>
+            <p className="text-[11px] mb-4 px-1" style={{ color: '#8a7a6a' }}>
+              Sai do PIX e o dinheiro fica na gaveta. O total do pedido não muda.
+            </p>
+            <div className="flex gap-2">
+              <button onClick={() => setTrocoPixDialog(null)} className="flex-1 rounded-xl py-3 text-[12px] font-bold transition-all hover:scale-[1.02]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Voltar</button>
+              <button
+                onClick={() => {
+                  const dlg = trocoPixDialog;
+                  const amount = Math.round((Number(String(dlg.amount).replace(',', '.')) || 0) * 100) / 100;
+                  if (!(amount > 0)) { showToast('Informe o valor do troco', 'error'); return; }
+                  setTrocoPixDialog(null);
+                  void gravarTrocoPix(dlg.order, amount);
+                }}
+                disabled={!(Number(String(trocoPixDialog.amount).replace(',', '.')) > 0)}
+                className="flex-1 rounded-xl py-3 text-[12px] font-bold text-white transition-all hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: '#f59e0b' }}>
+                Marcar como PIX
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pixCharge && <PixChargeModal charge={pixCharge} onConfirmed={pixConfirmed} onClose={() => setPixCharge(null)} />}
       {markPaidOrder && <MarkPaidModal order={markPaidOrder} onDone={paidDone} onClose={() => setMarkPaidOrder(null)} />}
 
@@ -1449,6 +1515,12 @@ export default function Pedidos() {
                 <button onClick={() => { setCtxMenu(null); openEdit(o); }}
                   className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
                   <Pencil size={12} color="#60a5fa" /> Editar pedido
+                </button>
+              )}
+              {o.status !== 'cancelado' && (
+                <button onClick={() => { setCtxMenu(null); trocoPixDoPedido(o, trocoDoPedido(o)); }}
+                  className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
+                  <HandCoins size={12} color="#fbbf24" /> {Number(o.trocoPix) > 0 ? `Desfazer troco em PIX (${BRL(Number(o.trocoPix))})` : 'Troco em PIX'}
                 </button>
               )}
             </div>
