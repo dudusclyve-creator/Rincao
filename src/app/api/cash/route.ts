@@ -42,7 +42,15 @@ function expectedOf(initial: number, movements: { kind: string; method: string; 
     const amt = Number(m.amount || 0);
     const cp = cashPart(m.method, amt);
     if (m.kind === 'venda' || m.kind === 'entrada' || m.kind === 'suprimento') { total += amt; cash += cp; }
-    else if (m.kind === 'sangria' || m.kind === 'saida' || m.kind === 'troco') { total -= amt; cash -= cp; }
+    else if (m.kind === 'sangria' || m.kind === 'saida') { total -= amt; cash -= cp; }
+    else if (m.kind === 'troco') {
+      // Troco em PIX é transferência: o cliente paga em dinheiro e recebe o
+      // troco pelo PIX, então o valor sai do PIX e o dinheiro fica na gaveta.
+      // Não é receita nem despesa: o total geral não muda.
+      // Troco em dinheiro continua sendo dinheiro saindo da gaveta.
+      if (cp > 0) { total -= amt; cash -= amt; }
+      else { cash += amt; }
+    }
     else if (m.kind === 'taxa') { total -= amt; }
   }
   return { total: Math.round(total * 100) / 100, cash: Math.round(cash * 100) / 100 };
@@ -145,8 +153,42 @@ export async function POST(req: Request) {
   if (b.action === 'movement') {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
     if (!open) return NextResponse.json({ error: 'Nenhum caixa aberto' }, { status: 400 });
-    const m = await prisma.cashMovement.create({ data: { registerId: open.id, kind: b.kind, method: b.method || 'dinheiro', amount: Number(b.amount), reason: b.reason || '', orderId: b.orderId || '' } });
+    const kind = String(b.kind || '').trim();
+    const amount = Math.round(Number(b.amount || 0) * 100) / 100;
+    if (!kind || !(amount > 0)) return NextResponse.json({ error: 'Informe o tipo e o valor da movimentação' }, { status: 400 });
+    // troco pode vir ligado a um pedido (troco enviado em PIX): resolve o id
+    // pelo número quando o painel manda só o número.
+    let orderId = String(b.orderId || '').trim();
+    if (!orderId && b.orderNumber) {
+      const ord = await prisma.order.findFirst({ where: { number: Number(b.orderNumber) }, select: { id: true } });
+      orderId = ord?.id || '';
+    }
+    // um troco por pedido por caixa: marcar de novo apenas corrige o valor,
+    // em vez de descontar duas vezes do PIX.
+    if (kind === 'troco' && orderId) {
+      await prisma.cashMovement.deleteMany({ where: { registerId: open.id, kind, orderId } });
+    }
+    const m = await prisma.cashMovement.create({ data: { registerId: open.id, kind, method: b.method || 'dinheiro', amount, reason: b.reason || '', orderId } });
     return NextResponse.json(m);
+  }
+  if (b.action === 'unmovement') {
+    // desfaz uma movimentação do caixa aberto (ex.: desmarcar o troco em PIX)
+    const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
+    if (!open) return NextResponse.json({ error: 'Nenhum caixa aberto' }, { status: 400 });
+    const where: any = { registerId: open.id };
+    if (b.id) where.id = String(b.id);
+    else if (b.orderId && b.kind) { where.orderId = String(b.orderId); where.kind = String(b.kind); }
+    else return NextResponse.json({ error: 'Informe a movimentação' }, { status: 400 });
+    const alvo = await prisma.cashMovement.findMany({ where });
+    if (!alvo.length) return NextResponse.json({ error: 'Movimentação não encontrada' }, { status: 404 });
+    await prisma.cashMovement.deleteMany({ where });
+    await prisma.auditLog.create({
+      data: {
+        action: 'movimento_caixa_excluido',
+        detail: `Removida(s) ${alvo.length} movimentação(ões) do caixa ${open.id}: ${alvo.map((m) => `${m.kind} R$ ${Number(m.amount).toFixed(2)} (${m.reason || 'sem motivo'})`).join('; ')}`,
+      },
+    });
+    return NextResponse.json({ ok: true, removed: alvo.length });
   }
   if (b.action === 'check') {
     const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });

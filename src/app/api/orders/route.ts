@@ -200,9 +200,21 @@ export async function GET(req: Request) {
       const { nfeXml, nfePdfUrl, pixQr, pixQrImage, pixToken, ...rest } = o;
       return rest;
     });
+    // troco enviado em PIX, por pedido (o painel mostra a dedução no pedido e o
+    // caixa desconta do PIX). Soma só os trocos que saíram em PIX.
+    const ids = enxuto.map((o: any) => o.id);
+    const trocos = ids.length
+      ? await prisma.cashMovement.findMany({ where: { kind: 'troco', orderId: { in: ids } }, select: { orderId: true, amount: true, method: true } })
+      : [];
+    const trocoPixPorPedido = new Map<string, number>();
+    for (const t of trocos) {
+      if (!String(t.method || '').includes('pix')) continue;
+      trocoPixPorPedido.set(t.orderId, Math.round(((trocoPixPorPedido.get(t.orderId) || 0) + Number(t.amount || 0)) * 100) / 100);
+    }
+    const comTroco = enxuto.map((o: any) => ({ ...o, trocoPix: trocoPixPorPedido.get(o.id) || 0 }));
     // PIX abandonado não pode inflar relatório: vence e sai como cancelado
     void sweepExpiredPix();
-    return NextResponse.json(enxuto);
+    return NextResponse.json(comTroco);
   } catch (e: any) {
     return NextResponse.json([], { status: 200 });
   }
@@ -687,9 +699,11 @@ export async function PATCH(req: Request) {
     await prisma.notification.create({ data: { kind: 'cancelado', text: `Pedido #${order.number} cancelado` } });
     const items = await prisma.orderItem.findMany({ where: { orderId: order.id } });
     await adjustStockForSale(items.map((it: any) => ({ productId: it.productId, qty: it.qty })), 'in').catch(() => null);
-    // estorna a venda do caixa (so no caixa aberto; caixa fechado nao pode ser alterado)
+    // estorna a venda do caixa (so no caixa aberto; caixa fechado nao pode ser alterado).
+    // O troco em PIX ligado ao pedido volta junto (senao o PIX ficaria descontado
+    // e o dinheiro na gaveta sem a venda).
     const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
-    if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId: order.id, kind: 'venda', registerId: openReg.id } });
+    if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId: order.id, kind: { in: ['venda', 'troco'] }, registerId: openReg.id } });
   }
   // mesa: pagar/cancelar o ultimo pedido libera a mesa; reativar volta a ocupar
   if (b.status && b.status !== prev.status && order.tableId) {

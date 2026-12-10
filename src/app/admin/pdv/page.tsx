@@ -8,7 +8,7 @@ import { parseAddress, flattenZones } from '@/lib/address';
 import { useScrollRail } from '@/lib/useScrollRail';
 import { ItemCard } from '@/components/ItemCard';
 import { PixQr } from '@/components/PixQr';
-import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye, Utensils, CheckCircle2, Check, ClipboardCopy, Clock } from 'lucide-react';
+import { ShoppingBag, Plus, Minus, CreditCard, Banknote, Smartphone, X, Search, Package, MapPin, ChevronLeft, ChevronRight, StickyNote, Table2, AlertTriangle, Wallet, EyeOff, Eye, Utensils, CheckCircle2, Check, ClipboardCopy, Clock, HandCoins } from 'lucide-react';
 import { PdvReceiveModal } from '@/components/PdvReceiveModal';
 
 const DELIVERY_ZONES_FALLBACK: Record<string, { name: string; fee: number }[]> = {
@@ -422,6 +422,8 @@ export default function PDV() {
   const [editNoteIdx, setEditNoteIdx] = useState<number | null>(null);
   const [selectedTable, setSelectedTable] = useState(saved?.selectedTable || '');
   const [changeFor, setChangeFor] = useState(0);
+  // troco devolvido pelo PIX: o dinheiro recebido do cliente fica na gaveta
+  const [trocoPix, setTrocoPix] = useState(false);
   // PIX automatico: venda fica aberta esperando o Mercado Pago confirmar
   const [pixSale, setPixSale] = useState<any>(null);
   // Mercado Pago ligado? Se nao estiver, o "Gerar QR" usa o PIX da chave da
@@ -714,6 +716,15 @@ export default function PDV() {
       return;
     }
 
+    // troco enviado em PIX: o dinheiro recebido fica na gaveta e o valor sai
+    // do PIX. Fica ligado ao pedido para aparecer no caixa (Pedidos em PIX).
+    if (trocoPix && troco > 0 && !emAberto) {
+      await fetch('/api/cash', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'movement', kind: 'troco', method: 'pix', amount: troco, orderId: o.id, reason: `Troco pedido #${o.number} (PIX)` }),
+      }).catch(() => {});
+    }
+
     // comprovante montado antes de limpar o carrinho (serve pro PIX tambem)
     const receiptBase = {
       store: 'Rincão Lanches', number: o.number, date: new Date(o.createdAt).toLocaleString('pt-BR'),
@@ -751,7 +762,7 @@ export default function PDV() {
     }
 
     // limpa o carrinho na hora: se algo falhar depois, nao da pra finalizar de novo
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setTrocoPix(false); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
     // "em aberto" vale só para a venda atual: a próxima começa escolhendo de novo
     setPayment((p: string) => (p === 'em_aberto' ? 'pix' : p));
     // a taxa editada na mão vale só para esta venda: a próxima começa no padrão
@@ -802,7 +813,7 @@ export default function PDV() {
     const pending = pixPrintRef.current;
     pixPrintRef.current = null;
     setPixSale(null);
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setTrocoPix(false); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
     setCardFeePctOverride(null);
     setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null);
     localStorage.removeItem(PDV_STORAGE_KEY);
@@ -847,7 +858,7 @@ export default function PDV() {
     const pending = pixPrintRef.current;
     pixPrintRef.current = null;
     setPixSale(null);
-    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
+    setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setTrocoPix(false); setSelectedTable(''); setSplitPayment(false); setPayments([{ method: 'pix', amount: 0 }]); setCardFeeOn(false); setMoeda('BRL');
     setCardFeePctOverride(null);
     setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null);
     localStorage.removeItem(PDV_STORAGE_KEY);
@@ -1027,7 +1038,7 @@ export default function PDV() {
                 <span className="text-lg font-bold text-white">Venda</span>
               </div>
               {cart.length > 0 && (
-                <button onClick={() => { setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setSelectedTable(''); setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null); localStorage.removeItem(PDV_STORAGE_KEY); }} className="text-xs text-gray-500 hover:text-red-400 hover:scale-105 transition-all duration-200">Limpar</button>
+                <button onClick={() => { setCart([]); setOrderNote(''); setClient(''); setClientPhone(''); setClientCpf(''); setChangeFor(0); setTrocoPix(false); setSelectedTable(''); setDeliveryCity(''); setDeliveryBairro(''); setDeliveryStreet(''); setDeliveryNum(''); setDeliveryComp(''); setFeeOverride(null); localStorage.removeItem(PDV_STORAGE_KEY); }} className="text-xs text-gray-500 hover:text-red-400 hover:scale-105 transition-all duration-200">Limpar</button>
               )}
             </div>
 
@@ -1285,6 +1296,17 @@ export default function PDV() {
                         </div>
                       )}
                     </div>
+                    {troco > 0 && (
+                      <button type="button" onClick={() => setTrocoPix((v) => !v)}
+                        title="Enviar o troco pelo PIX: o dinheiro recebido fica na gaveta"
+                        className="mt-2 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all hover:brightness-110 active:scale-[0.99]"
+                        style={trocoPix
+                          ? { background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.45)' }
+                          : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <HandCoins size={14} />
+                        {trocoPix ? `Troco de ${BRL(troco)} sai do PIX e fica na gaveta` : `Troco em PIX (−${BRL(troco)} do PIX)`}
+                      </button>
+                    )}
                   </div>
                 )}
 

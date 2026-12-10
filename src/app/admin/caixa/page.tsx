@@ -19,7 +19,7 @@ const PAYMENT_METHODS = [
 const MOVEMENT_TYPES = [
   { id: 'sangria', label: 'Sangria', icon: Minus, color: '#ef4444', desc: 'Retirada de dinheiro do caixa' },
   { id: 'suprimento', label: 'Suprimento', icon: Plus, color: '#22c55e', desc: 'Adição de dinheiro ao caixa' },
-  { id: 'troco', label: 'Troco', icon: HandCoins, color: '#f59e0b', desc: 'Troco devolvido ao cliente' },
+  { id: 'troco', label: 'Troco', icon: HandCoins, color: '#f59e0b', desc: 'Troco devolvido: em PIX, o dinheiro fica na gaveta' },
 ];
 
 // Movimentações manuais só fazem sentido em dinheiro ou PIX.
@@ -60,10 +60,6 @@ function methodParts(m: any): { method: string; amount: number }[] {
   return parsed.filter((x) => x.amount > 0);
 }
 
-function accumulateByMethod(acc: Record<string, number>, m: any) {
-  methodParts(m).forEach((x) => { acc[x.method] = (acc[x.method] || 0) + x.amount; });
-}
-
 function extraMethods(byMethod: Record<string, number>) {
   return Object.entries(byMethod).filter(([k]) => !PAYMENT_METHODS.some((p) => p.id === k));
 }
@@ -78,23 +74,41 @@ function cashPortion(m: any): number {
 // Totais do caixa:
 // - gaveta: só o que é dinheiro (é o que o operador conta no fechamento)
 // - total: todas as formas de pagamento (referência)
+// Troco em PIX é transferência: desconta do PIX e soma na gaveta. Não muda a
+// receita (o troco devolvido não é venda nem despesa).
 function registerTotals(movs: any[], initial: number) {
   let vendas = 0, entradas = 0, saidas = 0, taxas = 0;
-  let cashVendas = 0, cashEntradas = 0, cashSaidas = 0;
+  let trocosPix = 0, trocosDinheiro = 0;
+  let cashDelta = 0;
+  const byMethod: Record<string, number> = {};
+  const add = (k: string, v: number) => {
+    if (!v) return;
+    byMethod[k] = Math.round(((byMethod[k] || 0) + v) * 100) / 100;
+  };
   for (const m of movs) {
     const amount = Number(m.amount || 0);
     const cash = cashPortion(m);
-    if (m.kind === 'venda') { vendas += amount; cashVendas += cash; }
-    else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashEntradas += cash; }
-    else if (m.kind === 'sangria' || m.kind === 'saida' || m.kind === 'troco') { saidas += amount; cashSaidas += cash; }
+    const parts = methodParts(m);
+    if (m.kind === 'venda') { vendas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
+    else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
+    else if (m.kind === 'sangria' || m.kind === 'saida') { saidas += amount; cashDelta -= cash; parts.forEach((p) => add(p.method, -p.amount)); }
+    else if (m.kind === 'troco' && cash > 0) {
+      // troco devolvido em dinheiro: sai da gaveta
+      trocosDinheiro += amount; cashDelta -= amount; add('dinheiro', -amount);
+    }
+    else if (m.kind === 'troco') {
+      // troco enviado em PIX: o dinheiro recebido fica na gaveta e o PIX cai
+      trocosPix += amount; cashDelta += amount; add('dinheiro', amount); add('pix', -amount);
+    }
     else if (m.kind === 'taxa') { taxas += amount; }
   }
   const round = (v: number) => Math.round(v * 100) / 100;
   return {
     vendas: round(vendas), entradas: round(entradas), saidas: round(saidas), taxas: round(taxas),
-    cashVendas: round(cashVendas), cashEntradas: round(cashEntradas), cashSaidas: round(cashSaidas),
-    total: round(initial + entradas + vendas - saidas - taxas),
-    gaveta: round(initial + cashVendas + cashEntradas - cashSaidas),
+    trocosPix: round(trocosPix), trocosDinheiro: round(trocosDinheiro),
+    byMethod,
+    total: round(initial + vendas + entradas - saidas - taxas - trocosDinheiro),
+    gaveta: round(initial + cashDelta),
   };
 }
 
@@ -107,7 +121,10 @@ function dinheiroPorMoeda(movs: any[], uyuPorReal: number, initial = 0, initialU
   let pesos = Math.max(0, Number(initialUyu) || 0);
   let reais = Math.max(0, Number(initial) - (pesos ? pesos / cambio : 0));
   for (const m of movs || []) {
-    if (!String(m.method || '').includes('dinheiro')) continue;
+    const isCash = String(m.method || '').includes('dinheiro');
+    // troco enviado em PIX: o dinheiro recebido do cliente fica na gaveta (reais)
+    if (m.kind === 'troco' && !isCash) { reais += Number(m.amount || 0); continue; }
+    if (!isCash) continue;
     const sinal = ['venda', 'entrada', 'suprimento'].includes(m.kind) ? 1 : -1;
     const moeda = moedaDaNota(m.orderNote);
     if (moeda) { pesos += sinal * moeda.totalUyu; continue; }
@@ -148,9 +165,11 @@ function StatCard({ icon: Icon, label, value, color, sub }: { icon: any; label: 
 
 function MovementItem({ m }: { m: any }) {
   const isVenda = m.kind === 'venda';
-  const isSaida = ['sangria', 'saida', 'taxa', 'troco'].includes(m.kind);
-  const color = isVenda ? '#22c55e' : isSaida ? '#ef4444' : '#3b82f6';
-  const Icon = m.kind === 'troco' ? HandCoins : isVenda ? TrendingUp : isSaida ? TrendingDown : ArrowDownCircle;
+  const isTroco = m.kind === 'troco';
+  const isSaida = ['sangria', 'saida', 'taxa'].includes(m.kind);
+  const negative = isSaida || isTroco;
+  const color = isTroco ? '#f59e0b' : isVenda ? '#22c55e' : isSaida ? '#ef4444' : '#3b82f6';
+  const Icon = isTroco ? HandCoins : isVenda ? TrendingUp : isSaida ? TrendingDown : ArrowDownCircle;
   const methodLabel = (() => {
     const raw = String(m.method || '');
     const known = PAYMENT_METHODS.find((p) => p.id === raw);
@@ -186,7 +205,7 @@ function MovementItem({ m }: { m: any }) {
       </div>
       <div className="text-right shrink-0">
         <p className="text-xs font-black tabular-nums" style={{ color: moeda ? '#60a5fa' : color }}>
-          {isSaida ? '-' : '+'}{moeda ? formatarPesoUruguaio(moeda.totalUyu) : BRL(m.amount)}
+          {negative ? '-' : '+'}{moeda ? formatarPesoUruguaio(moeda.totalUyu) : BRL(m.amount)}
         </p>
         {moeda && <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>em reais {BRL(m.amount)}</p>}
       </div>
@@ -200,13 +219,8 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
   const [tablePayment, setTablePayment] = useState('dinheiro');
   const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
 
-  const byMethod = useMemo(() => {
-    const m: Record<string, number> = {};
-    data.open.movements.filter((x: any) => x.kind === 'venda').forEach((x: any) => accumulateByMethod(m, x));
-    return m;
-  }, [data]);
-
   const totals = useMemo(() => registerTotals(data.open.movements, Number(data.open.initial || 0)), [data]);
+  const byMethod = totals.byMethod;
 
   // o operador conta a gaveta em reais e em pesos; o total é convertido pelo
   // câmbio atual e comparado só com a gaveta (dinheiro), nunca com o total geral
@@ -239,7 +253,9 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
               <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial</span><span className="text-white font-bold">{BRL(data.open.initial)}</span></div>
               <div className="flex justify-between text-xs"><span className="text-gray-400">Vendas (todas as formas)</span><span className="text-green-400 font-bold">+{BRL(totals.vendas)}</span></div>
               {totals.entradas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Suprimentos</span><span className="text-blue-400 font-bold">+{BRL(totals.entradas)}</span></div>}
-              {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias / trocos</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
+              {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
+              {totals.trocosDinheiro > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Trocos em dinheiro</span><span className="text-red-400 font-bold">-{BRL(totals.trocosDinheiro)}</span></div>}
+              {totals.trocosPix > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Trocos em PIX (ficou na gaveta)</span><span className="text-amber-400 font-bold">+{BRL(totals.trocosPix)}</span></div>}
               {totals.taxas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas Mercado Pago</span><span className="text-red-400 font-bold">-{BRL(totals.taxas)}</span></div>}
               {openTables.count > 0 && (
                 <div className="flex justify-between text-xs"><span className="text-amber-400 font-bold">Mesas abertas (serão fechadas)</span><span className="text-amber-400 font-bold">+{BRL(openTables.total)}</span></div>
@@ -420,6 +436,8 @@ export default function Caixa() {
   const [movAmount, setMovAmount] = useState(0);
   const [movPesos, setMovPesos] = useState(0);
   const [movReason, setMovReason] = useState('');
+  // pedido ligado ao troco (opcional): aparece na conferência por forma de pagamento
+  const [movOrderNumber, setMovOrderNumber] = useState('');
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [closeResult, setCloseResult] = useState<any>(null);
   const [historyOpen, setHistoryOpen] = useState<string | null>(null);
@@ -588,6 +606,27 @@ export default function Caixa() {
     return fees;
   }, [data, orders]);
 
+  // Trocos enviados em PIX (ou em dinheiro) no caixa aberto, por pedido.
+  // Aparecem na tela de cada forma para mostrar de onde saiu o valor.
+  const payTrocos = useMemo(() => {
+    if (!payMethod) return [] as any[];
+    const movs = data?.open?.movements || [];
+    return movs
+      .filter((m: any) => m.kind === 'troco' && String(m.method || '').trim() === payMethod)
+      .map((m: any) => {
+        const numFromReason = Number((String(m.reason || '').match(/#(\d+)/) || [])[1] || 0) || null;
+        const ord = m.orderId ? orders.find((o: any) => o.id === m.orderId) : null;
+        return {
+          id: m.id,
+          orderNumber: numFromReason || (ord?.number ?? null),
+          customer: ord?.customerName || '',
+          amount: Number(m.amount || 0),
+          time: m.createdAt,
+        };
+      })
+      .sort((a: any, b: any) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  }, [data, orders, payMethod]);
+
   if (!data) return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5 flex items-center justify-center" style={{ background: '#1a1520' }}>
       <div className="text-center">
@@ -597,10 +636,9 @@ export default function Caixa() {
     </div>
   );
 
-  const byMethod: Record<string, number> = {};
-  if (data.open) {
-    data.open.movements.filter((x: any) => x.kind === 'venda').forEach((x: any) => accumulateByMethod(byMethod, x));
-  }
+  const totals = registerTotals(data.open?.movements || [], Number(data.open?.initial || 0));
+  // "Vendas por pagamento": o troco em PIX já abate o PIX e soma na gaveta.
+  const byMethod: Record<string, number> = totals.byMethod;
   const driverPending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
 
   const payInfo = payMethod
@@ -652,18 +690,16 @@ export default function Caixa() {
     ? driverDeliveries.filter((o) => o.driverId === detailDriver.id).sort((a, b) => a.number - b.number)
     : [];
 
-  const totals = registerTotals(data.open?.movements || [], Number(data.open?.initial || 0));
   const dinheiroGaveta = dinheiroPorMoeda(data.open?.movements || [], uyuPorReal, Number(data.open?.initial || 0), Number(data.open?.initialUyu || 0));
 
   const printClose = (h: any) => {
     const t = registerTotals(h.movements || [], Number(h.initial || 0));
-    const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas, taxas = t.taxas;
+    const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas + t.trocosDinheiro, taxas = t.taxas;
     const expected = t.gaveta;
     const informed = h.informed || expected;
     const rate = Number(h.rate || h.initialRate || uyuPorReal) || 10;
     const dinheiro = dinheiroPorMoeda(h.movements || [], rate, Number(h.initial || 0), Number(h.initialUyu || 0));
-    const byMethod: Record<string, number> = {};
-    h.movements.filter((x: any) => x.kind === 'venda').forEach((x: any) => accumulateByMethod(byMethod, x));
+    const byMethod: Record<string, number> = t.byMethod;
     const snapDay: any = (h as any).dayDelivery;
     const text = cashReceiptText({
       store: 'Rincão Lanches', operator: h.operator,
@@ -671,6 +707,7 @@ export default function Caixa() {
       closedAt: h.closedAt ? new Date(h.closedAt).toLocaleString('pt-BR') : '—',
       initial: h.initial || 0, vendas, entradas, saidas, taxas, expected, totalExpected: t.total, informed, diff: informed - expected,
       byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
+      trocosPix: t.trocosPix,
       cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, informedUyu: Number(h.informedUyu ?? h.closeMeta?.countedUyu ?? 0), uyuPorReal: rate,
       orderNumbers: (h as any).orderNumbers ?? turnoOrderNumbers,
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
@@ -702,7 +739,8 @@ export default function Caixa() {
     if (amount <= 0) return;
     if (movType !== 'suprimento' && !movReason.trim()) { showToast('Informe o motivo da movimentação', 'error'); return; }
     const reason = pesos > 0 ? `${movReason.trim()} (${pesos.toFixed(2)} $U)`.trim() : movReason.trim();
-    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: movType, method: movMethod, amount, reason }) }).then((x) => x.json()).catch(() => null);
+    const orderNumber = movType === 'troco' ? Math.floor(Number(movOrderNumber) || 0) : 0;
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: movType, method: movMethod, amount, reason, orderNumber: orderNumber || undefined }) }).then((x) => x.json()).catch(() => null);
     if (r?.error) {
       showToast(r.error, 'error');
       return;
@@ -710,6 +748,7 @@ export default function Caixa() {
     setMovAmount(0);
     setMovPesos(0);
     setMovReason('');
+    setMovOrderNumber('');
     playCashSound();
     load();
   };
@@ -823,8 +862,7 @@ export default function Caixa() {
                   const informed = h.informed ?? expected;
                   const diff = informed - expected;
                   const isExpanded = historyOpen === h.id;
-                  const byMethodH: Record<string, number> = {};
-                  h.movements.filter((x: any) => x.kind === 'venda').forEach((x: any) => accumulateByMethod(byMethodH, x));
+                  const byMethodH: Record<string, number> = t.byMethod;
                   const rateH = Number(h.initialRate || uyuPorReal) || 10;
                   const dinheiroH = dinheiroPorMoeda(h.movements || [], rateH, Number(h.initial || 0), Number(h.initialUyu || 0));
                   const contadoUyu = Number(h.closeMeta?.countedUyu || 0);
@@ -857,7 +895,10 @@ export default function Caixa() {
                               <p className="text-gray-500 font-bold">Suprimentos</p><p className="text-blue-400 font-black">{BRL(entradas)}</p>
                             </div>}
                             {saidas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Sangrias / trocos</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
+                              <p className="text-gray-500 font-bold">Sangrias</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
+                            </div>}
+                            {t.trocosPix > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                              <p className="text-gray-500 font-bold">Trocos em PIX</p><p className="text-amber-400 font-black">{BRL(t.trocosPix)}</p>
                             </div>}
                             {taxas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
                               <p className="text-gray-500 font-bold">Taxas MP</p><p className="text-red-400 font-black">{BRL(taxas)}</p>
@@ -907,7 +948,10 @@ export default function Caixa() {
             <StatCard icon={Wallet} label="Gaveta (dinheiro)" value={BRL(totals.gaveta)} color="#22c55e" sub={dinheiroGaveta.pesos > 0 ? `Inclui ${formatarPesoUruguaio(dinheiroGaveta.pesos)} em pesos` : `Total ${BRL(totals.total)}`} />
             <StatCard icon={TrendingUp} label="Vendas" value={BRL(totals.vendas)} color="#3b82f6" />
             <StatCard icon={ArrowDownCircle} label="Suprimentos" value={BRL(totals.entradas)} color="#8b5cf6" sub={`${data.open.movements.filter((m: any) => m.kind === 'suprimento').length} registro(s)`} />
-            <StatCard icon={ArrowUpCircle} label="Sangrias / trocos" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => ['sangria', 'troco'].includes(m.kind)).length} registro(s)`} />
+            <StatCard icon={ArrowUpCircle} label="Sangrias" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => m.kind === 'sangria').length} registro(s)`} />
+            {totals.trocosPix > 0 && (
+              <StatCard icon={HandCoins} label="Trocos em PIX" value={BRL(totals.trocosPix)} color="#f59e0b" sub="saiu do PIX e ficou na gaveta" />
+            )}
             {totals.taxas > 0 && (
               <StatCard icon={ArrowUpCircle} label="Taxas Mercado Pago" value={BRL(totals.taxas)} color="#f97316" sub={`${data.open.movements.filter((m: any) => m.kind === 'taxa').length} PIX`} />
             )}
@@ -1050,6 +1094,19 @@ export default function Caixa() {
                     Total: {BRL((Number(movAmount) || 0) + (movMethod === 'dinheiro' ? (Number(movPesos) || 0) / (uyuPorReal > 0 ? uyuPorReal : 10) : 0))} · câmbio 1 R$ = {uyuPorReal} $U
                   </p>
                 )}
+                {movType === 'troco' && (
+                  <>
+                    <input value={movOrderNumber} onChange={(e) => setMovOrderNumber(e.target.value.replace(/\D/g, ''))} inputMode="numeric"
+                      placeholder="Nº do pedido (opcional)"
+                      className="w-full px-4 py-4 rounded-xl text-base outline-none transition-all duration-200 focus:border-rose-500/50"
+                      style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
+                    <p className="text-[10px] px-1" style={{ color: movMethod === 'pix' ? '#f59e0b' : '#9ca3af' }}>
+                      {movMethod === 'pix'
+                        ? `Troco em PIX: sai ${BRL(Number(movAmount) || 0)} do PIX e o dinheiro fica na gaveta (ligado ao pedido).`
+                        : `Troco em dinheiro: sai ${BRL(Number(movAmount) || 0)} da gaveta.`}
+                    </p>
+                  </>
+                )}
                 <input value={movReason} onChange={(e) => setMovReason(e.target.value)} placeholder={movType === 'troco' ? 'Motivo (ex.: Troco pedido #123)' : 'Motivo'}
                   className="w-full px-4 py-4 rounded-xl text-base outline-none transition-all duration-200 focus:border-rose-500/50"
                   style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
@@ -1085,8 +1142,8 @@ export default function Caixa() {
                 openedAt: new Date(data.open.openedAt).toLocaleString('pt-BR'),
                 closedAt: now.toLocaleString('pt-BR'),
                 initial: data.open.initial, vendas: totals.vendas, entradas: totals.entradas,
-                saidas: totals.saidas, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
-                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, uyuPorReal,
+                saidas: totals.saidas + totals.trocosDinheiro, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
+                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, uyuPorReal, trocosPix: totals.trocosPix,
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
               });
@@ -1301,6 +1358,7 @@ export default function Caixa() {
                 <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>
                   {paySales.length === 0 ? 'Nenhum pedido' : `${paySales.length} pedido${paySales.length > 1 ? 's' : ''}`} • {BRL(byMethod[payMethod] || 0)} sem taxa
                   {payFee > 0.005 && <span style={{ color: '#d1d5db' }}> • {BRL((byMethod[payMethod] || 0) + payFee)} com taxa</span>}
+                  {payTrocos.length > 0 && <span style={{ color: '#f59e0b' }}> • −{BRL(payTrocos.reduce((s: number, t: any) => s + Number(t.amount || 0), 0))} em troco</span>}
                 </p>
                 {paySales.length > 0 && (
                   <p className="text-[10px] font-bold mt-1 flex items-center gap-1" style={{ color: payAllChecked ? '#4ade80' : '#9b8b7a' }}>
@@ -1367,6 +1425,42 @@ export default function Caixa() {
                   </div>
                 );
               })}
+              {payTrocos.length > 0 && (
+                <>
+                  <p className="text-[9px] uppercase tracking-wider font-bold px-2 pt-2 pb-1" style={{ color: '#8a7a6a' }}>
+                    Troco devolvido em {payInfo.label}
+                  </p>
+                  {payTrocos.map((t: any) => (
+                    <div key={t.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl" style={{ background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.22)' }}>
+                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(245,158,11,0.15)', color: '#fbbf24' }}>
+                        <HandCoins size={13} />
+                      </div>
+                      <div className="w-14 shrink-0 text-center">
+                        <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
+                        {t.orderNumber ? (
+                          <a href={`/admin/pedidos?pedido=${t.orderNumber}`} title="Abrir este pedido no painel"
+                            className="text-sm font-black leading-tight inline-flex items-center gap-0.5 hover:underline"
+                            style={{ color: '#fbbf24' }}>
+                            #{t.orderNumber}<ArrowUpRight size={10} />
+                          </a>
+                        ) : (
+                          <p className="text-sm font-black leading-tight" style={{ color: '#fbbf24' }}>—</p>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12px] font-bold text-white truncate">{t.customer || 'Troco enviado'}</p>
+                        <p className="text-[10px] flex items-center gap-1.5 flex-wrap leading-tight mt-0.5" style={{ color: '#6b7280' }}>
+                          <Clock size={9} /> {new Date(t.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          <span className="font-bold" style={{ color: '#f59e0b' }}>• dinheiro ficou na gaveta</span>
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-black" style={{ color: '#fbbf24' }}>−{BRL(t.amount)}</p>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
 
             <div className="p-3 pt-0 flex gap-2">

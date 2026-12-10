@@ -121,7 +121,7 @@ function payToString(parts: { method: string; amount: number }[]): string {
     .join(',');
 }
 
-function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, draggable, onDragStart, onDragEnd }: any) {
+function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
@@ -224,6 +224,16 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
         {troco > 0 && (
           <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
             <span className="text-[10px] font-bold" style={{ color: '#f59e0b' }}><Banknote size={10} className="inline-block align-[-1px]" /> Troco {BRL(o.changeFor)} ({BRL(troco)})</span>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onTrocoPix?.(o, troco); }}
+              title={Number(o.trocoPix) > 0 ? 'Troco enviado em PIX — clique para desfazer' : 'Marcar que o troco foi enviado em PIX (o dinheiro fica na gaveta)'}
+              className="ml-auto shrink-0 px-2 py-0.5 rounded text-[9px] font-black whitespace-nowrap transition-all hover:brightness-110 active:scale-95"
+              style={Number(o.trocoPix) > 0
+                ? { background: 'rgba(34,197,94,0.18)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.4)' }
+                : { background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.4)' }}>
+              {Number(o.trocoPix) > 0 ? `Em PIX ${BRL(Number(o.trocoPix))}` : 'Troco em PIX'}
+            </button>
           </div>
         )}
         {pesoNota && (
@@ -484,6 +494,25 @@ export default function Pedidos() {
     setLoaded(true);
   };
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
+
+  // Marca/desmarca o troco do pedido como enviado em PIX: sai do PIX e o
+  // dinheiro recebido fica na gaveta. Aparece no caixa (Pedidos em PIX).
+  const trocoPixDoPedido = async (o: any, amount: number) => {
+    const marcado = Number(o.trocoPix || 0) > 0;
+    const payload = marcado
+      ? { action: 'unmovement', kind: 'troco', orderId: o.id }
+      : { action: 'movement', kind: 'troco', method: 'pix', amount, orderId: o.id, reason: `Troco pedido #${o.number} (PIX)` };
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      .then((x) => x.json()).catch(() => null);
+    if (!r || r.error) {
+      showToast(r?.error || 'Nao foi possivel marcar o troco em PIX', 'error');
+      return;
+    }
+    const upd = { ...(ordersRef.current.get(o.id) || o), trocoPix: marcado ? 0 : amount };
+    ordersRef.current.set(o.id, upd);
+    setOrders((prev) => prev.map((x: any) => (x.id === o.id ? upd : x)));
+    showToast(marcado ? 'Troco em PIX desfeito' : `Troco de ${BRL(amount)} marcado como PIX`, 'success');
+  };
 
   // Lê o número do pedido da URL (link vindo da conferência do caixa).
   useEffect(() => {
@@ -852,7 +881,7 @@ export default function Pedidos() {
               {col.orders.map((o) => (
                 <OrderCard
                   key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder}
-                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu}
+                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido}
                   draggable onDragStart={setDragId} onDragEnd={() => { setDragId(null); setDragOverCol(null); }}
                 />
               ))}
@@ -892,7 +921,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {concluidos.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {concluidos.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} draggable={false} />
               ))}
             </div>
           </div>
@@ -906,7 +935,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {cancelados.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {cancelados.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} draggable={false} />
               ))}
             </div>
           </div>

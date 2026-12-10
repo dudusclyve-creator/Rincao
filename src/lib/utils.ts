@@ -472,6 +472,8 @@ export function cashReceiptText(o: {
   initial: number; vendas: number; entradas: number; saidas: number; expected: number;
   totalExpected?: number;
   taxas?: number;
+  // troco enviado em PIX: saiu do PIX e o dinheiro ficou na gaveta
+  trocosPix?: number;
   informed: number; diff: number; byMethod: Record<string, number>; width?: '58mm' | '80mm';
   // gaveta separada por moeda (pesos uruguaios) e contagem informada em pesos
   cashReais?: number;
@@ -521,6 +523,7 @@ export function cashReceiptText(o: {
   }
   if (o.entradas > 0) rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
   if (o.saidas > 0) rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
+  if (o.trocosPix && o.trocosPix > 0) rowWrap('Troco em PIX (gaveta)', BRL(o.trocosPix)).forEach((l) => out.push(l));
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
   out.push(line);
   rowWrap('GAVETA (DINHEIRO)', BRL(o.expected)).forEach((l) => out.push(l));
