@@ -90,8 +90,8 @@ function registerTotals(movs: any[], initial: number) {
     const cash = cashPortion(m);
     const parts = methodParts(m);
     if (m.kind === 'venda') { vendas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
-    else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
-    else if (m.kind === 'sangria' || m.kind === 'saida') { saidas += amount; cashDelta -= cash; parts.forEach((p) => add(p.method, -p.amount)); }
+    else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashDelta += cash; }
+    else if (m.kind === 'sangria' || m.kind === 'saida') { saidas += amount; cashDelta -= cash; }
     else if (m.kind === 'troco' && cash > 0) {
       // troco devolvido em dinheiro: sai da gaveta
       trocosDinheiro += amount; cashDelta -= amount; add('dinheiro', -amount);
