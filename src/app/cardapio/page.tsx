@@ -975,8 +975,7 @@ function CartDrawer(props: any) {
             ].map((t) => (
               <button key={t.id} onClick={() => {
                 props.applyMode(t.id);
-                if (t.id === 'entrega') setStep(addressText && !props.isPickupLabel(addressText) ? 0 : 2);
-                else setStep(0);
+                setStep(t.id === 'entrega' ? 2 : 0);
               }} className="w-full flex items-center gap-2.5 p-2.5 rounded-xl text-left transition-all active:scale-[0.99]" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff', border: '1px solid #6b3a1f' } : { background: '#f5ebe0', color: '#5a4030', border: '1px solid #e6d6c6' }}>
                 <t.icon size={16} className="shrink-0" />
                 <span className="flex-1 min-w-0">
@@ -1008,96 +1007,6 @@ function CartDrawer(props: any) {
             <button onClick={() => setStep(2)} className="text-[10px] font-bold shrink-0 underline" style={{ color: '#6b3a1f' }}>
               {addressText && !props.isPickupLabel(addressText) ? 'Editar' : 'Informar'}
             </button>
-          </div>
-        )}
-
-        {step === 2 && !mesa && (
-          <div ref={addrRef} className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
-            <button onClick={() => setStep(0)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
-            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Endereço de entrega</p>
-
-            {addrWarn && !(addressText && !props.isPickupLabel(addressText)) && (
-              <p className="text-[10px] font-bold mb-2 px-2 py-1.5 rounded-lg" style={{ color: '#9a3412', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)' }}>
-                Falta o endereço: escolha cidade e bairro, informe rua e número e salve.
-              </p>
-            )}
-
-            {Object.keys(deliveryZones).length === 0 ? (
-              <p className="text-[11px] font-semibold py-2" style={{ color: '#b91c1c' }}>Nenhuma área de entrega disponível agora. Fale com a loja pelo WhatsApp.</p>
-            ) : (
-              <div className="space-y-2">
-                <label className="block">
-                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Cidade</span>
-                  <select value={city} onChange={(e) => { setCity(e.target.value); setBairro(''); }}
-                    className="w-full rounded-lg px-2.5 py-2 text-[11px] outline-none mt-0.5"
-                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
-                    <option value="">Selecione a cidade</option>
-                    {Object.keys(deliveryZones).map((c) => (
-                      <option key={c} value={c}>{titleCase(c)}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Bairro</span>
-                  <select value={bairro} disabled={!city} onChange={(e) => setBairro(e.target.value)}
-                    className="w-full rounded-lg px-2.5 py-2 text-[11px] outline-none mt-0.5 disabled:opacity-50"
-                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
-                    <option value="">{city ? 'Selecione o bairro' : 'Escolha a cidade primeiro'}</option>
-                    {(deliveryZones[city] || []).map((z) => (
-                      <option key={z.name} value={z.name}>{titleCase(z.name)} — {fmt(z.fee)}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="flex gap-2">
-                  <input className="w-32 shrink-0 rounded-lg px-2.5 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="CEP" inputMode="numeric" value={cep}
-                    onChange={(e) => {
-                      const v = e.target.value.replace(/\D/g, '').slice(0, 8);
-                      setCep(v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v);
-                    }}
-                    onBlur={buscarCep} />
-                  <button type="button" onClick={buscarCep} disabled={cepLoading}
-                    className="shrink-0 rounded-lg px-2.5 text-[10px] font-bold transition-all active:scale-95 disabled:opacity-50"
-                    style={{ border: '1px solid #e8e0d8', background: '#f7f1ea', color: '#6b3a1f' }}>
-                    {cepLoading ? 'Buscando...' : 'Buscar CEP'}
-                  </button>
-                </div>
-                <input className="w-full rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Rua *" value={street} onChange={(e) => setStreet(e.target.value)} />
-                <div className="flex gap-2">
-                  <input className="w-20 shrink-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Nº *" value={num} onChange={(e) => setNum(e.target.value)} />
-                  <input className="flex-1 min-w-0 rounded-lg px-3 py-2 text-[11px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Compl." value={comp} onChange={(e) => setComp(e.target.value)} />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Ponto Exato (Opcional)</span>
-                    {coords && <span className="text-[9px] font-bold" style={{ color: '#16a34a' }}>Ponto Marcado</span>}
-                  </div>
-                  <MapPinPicker
-                    height={140}
-                    address={`${street || ''}, ${num || ''}${comp ? ' - ' + comp : ''} - ${bairro || ''}, ${city || ''}`}
-                    street={street}
-                    number={num}
-                    district={bairro}
-                    city={city}
-                    value={coords}
-                    onChange={(c: Coords) => setCoords(c)}
-                  />
-                </div>
-                {city && bairro && (
-                  <p className="text-[10px] font-bold" style={{ color: '#6b3a1f' }}>
-                    Entrega em {titleCase(bairro)}: {fmt(((deliveryZones[city] || []).find((z) => z.name === bairro)?.fee) || 0)}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <button onClick={() => {
-              if (!city || !bairro || !street || !num) { showToast('Escolha cidade, bairro e informe rua e número', 'warning'); return; }
-              setAddressText(`${street}, ${num}${comp ? ' - ' + comp : ''} - ${bairro}, ${city}`);
-              setAddrWarn(false);
-              setStep(0);
-            }} className="w-full rounded-lg py-2 font-bold text-white text-[11px] mt-2 transition-all active:scale-[0.99]" style={{ background: '#6b3a1f' }}>Salvar endereço</button>
           </div>
         )}
 
@@ -1133,6 +1042,106 @@ function CartDrawer(props: any) {
           }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: deliveryType ? '#6b3a1f' : '#9ca3af' }}>Finalizar • {fmt(Math.max(0, cart.subtotal + fee))}</button>
         </div>
       </div>
+
+      {/* Tela cheia: escolher o endereço de entrega */}
+      {step === 2 && !mesa && (
+        <div className="absolute inset-0 z-20 flex flex-col" style={{ background: '#fff' }}>
+          <div className="shrink-0 flex items-center gap-2 px-3 py-3" style={{ borderBottom: '1px solid #f0ebe5' }}>
+            <button onClick={() => setStep(0)} aria-label="Voltar para o carrinho" title="Voltar" className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95" style={{ background: '#f5ebe0', color: '#6b3a1f' }}>
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <h2 className="font-bold text-base" style={{ color: '#3a2515' }}>Endereço de Entrega</h2>
+          </div>
+
+          <div ref={addrRef} className="flex-1 overflow-y-auto px-4 py-3">
+            {addrWarn && !(addressText && !props.isPickupLabel(addressText)) && (
+              <p className="text-[10px] font-bold mb-3 px-2 py-1.5 rounded-lg" style={{ color: '#9a3412', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)' }}>
+                Falta o endereço: escolha cidade e bairro, informe rua e número e salve.
+              </p>
+            )}
+
+            {Object.keys(deliveryZones).length === 0 ? (
+              <p className="text-[11px] font-semibold py-2" style={{ color: '#b91c1c' }}>Nenhuma área de entrega disponível agora. Fale com a loja pelo WhatsApp.</p>
+            ) : (
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Cidade</span>
+                  <select value={city} onChange={(e) => { setCity(e.target.value); setBairro(''); }}
+                    className="w-full rounded-lg px-2.5 py-2.5 text-[12px] outline-none mt-0.5"
+                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
+                    <option value="">Selecione a cidade</option>
+                    {Object.keys(deliveryZones).map((c) => (
+                      <option key={c} value={c}>{titleCase(c)}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Bairro</span>
+                  <select value={bairro} disabled={!city} onChange={(e) => setBairro(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-2.5 text-[12px] outline-none mt-0.5 disabled:opacity-50"
+                    style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }}>
+                    <option value="">{city ? 'Selecione o bairro' : 'Escolha a cidade primeiro'}</option>
+                    {(deliveryZones[city] || []).map((z) => (
+                      <option key={z.name} value={z.name}>{titleCase(z.name)} — {fmt(z.fee)}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex gap-2">
+                  <input className="w-32 shrink-0 rounded-lg px-2.5 py-2.5 text-[12px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="CEP" inputMode="numeric" value={cep}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/\D/g, '').slice(0, 8);
+                      setCep(v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v);
+                    }}
+                    onBlur={buscarCep} />
+                  <button type="button" onClick={buscarCep} disabled={cepLoading}
+                    className="shrink-0 rounded-lg px-2.5 text-[11px] font-bold transition-all active:scale-95 disabled:opacity-50"
+                    style={{ border: '1px solid #e8e0d8', background: '#f7f1ea', color: '#6b3a1f' }}>
+                    {cepLoading ? 'Buscando...' : 'Buscar CEP'}
+                  </button>
+                </div>
+                <input className="w-full rounded-lg px-3 py-2.5 text-[12px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Rua *" value={street} onChange={(e) => setStreet(e.target.value)} />
+                <div className="flex gap-2">
+                  <input className="w-24 shrink-0 rounded-lg px-3 py-2.5 text-[12px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Nº *" value={num} onChange={(e) => setNum(e.target.value)} />
+                  <input className="flex-1 min-w-0 rounded-lg px-3 py-2.5 text-[12px] outline-none" style={{ border: '1px solid #e8e0d8', background: 'white', color: '#333' }} placeholder="Compl." value={comp} onChange={(e) => setComp(e.target.value)} />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: '#8a6a50' }}>Ponto Exato (Opcional)</span>
+                    {coords && <span className="text-[9px] font-bold" style={{ color: '#16a34a' }}>Ponto Marcado</span>}
+                  </div>
+                  <MapPinPicker
+                    height={170}
+                    address={`${street || ''}, ${num || ''}${comp ? ' - ' + comp : ''} - ${bairro || ''}, ${city || ''}`}
+                    street={street}
+                    number={num}
+                    district={bairro}
+                    city={city}
+                    value={coords}
+                    onChange={(c: Coords) => setCoords(c)}
+                  />
+                </div>
+                {city && bairro && (
+                  <p className="text-[11px] font-bold" style={{ color: '#6b3a1f' }}>
+                    Entrega em {titleCase(bairro)}: {fmt(((deliveryZones[city] || []).find((z) => z.name === bairro)?.fee) || 0)}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="shrink-0 px-4 pt-3" style={{ borderTop: '1px solid #f0ebe5', paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+            <button onClick={() => {
+              if (!city || !bairro || !street || !num) { showToast('Escolha cidade, bairro e informe rua e número', 'warning'); return; }
+              setAddressText(`${street}, ${num}${comp ? ' - ' + comp : ''} - ${bairro}, ${city}`);
+              props.applyMode('entrega');
+              setAddrWarn(false);
+              setStep(0);
+            }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Salvar Endereço</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
