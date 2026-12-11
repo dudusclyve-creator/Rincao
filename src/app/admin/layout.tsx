@@ -7,7 +7,7 @@ import {
   UtensilsCrossed, Users, Bike, Package, ShoppingBasket, TrendingUp, Flame, UserCog, Settings,
   Bell, Link2, AlertTriangle, Printer, Calculator
 } from 'lucide-react';
-import { playMenuClick, preloadSounds, receiptText, printReceiptText, cardFeePctFromOrder, showToast } from '@/lib/utils';
+import { playMenuClick, preloadSounds, playNotificationSound, receiptText, printReceiptText, cardFeePctFromOrder, showToast } from '@/lib/utils';
 import { can, areaForPath } from '@/lib/roles';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import {
@@ -53,12 +53,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const visibleMenu = MENU.filter(([, href]) => !role || role === 'admin' || can(role, areaForPath(href)));
 
-  const playNotifSound = useCallback(() => {
-    try {
-      const audio = new Audio('/notification.mp3');
-      audio.volume = 0.8;
-      audio.play().catch(() => {});
-    } catch {}
+  const playNotifSound = useCallback((key: string) => {
+    playNotificationSound(key);
   }, []);
 
   const showBrowserNotif = useCallback((order: any) => {
@@ -205,7 +201,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           ordersReady.current = true;
         } else if (fresh.length || justPaid.length) {
           const newest = (justPaid[0] || fresh[0]);
-          playNotifSound();
+          playNotifSound(`order:${newest.id}`);
           showBrowserNotif(newest);
           setNotif(newest);
           if (timerRef.current) clearTimeout(timerRef.current);
@@ -236,7 +232,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         if (erros.length) {
           erros.forEach((n: any) => seenNotifs.current.add(n.id));
           const maisRecente = erros[erros.length - 1];
-          playNotifSound();
+          playNotifSound(`nfe:${maisRecente.id}`);
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification('Erro na nota fiscal', { body: maisRecente.text, icon: '/favicon.ico', tag: 'nfe-erro', requireInteraction: true } as any);
           }

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playNewOrderSound, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel } from '@/lib/utils';
+import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
@@ -432,7 +432,6 @@ export default function Pedidos() {
   // só libera a tela depois da primeira busca: evita mostrar 0 pedidos / R$ 0
   const [loaded, setLoaded] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
-  const prevCount = useRef(0);
   // busca incremental: guarda os pedidos já carregados e a data do último
   // "updatedAt" recebido. A cada 5s só desce o que mudou; a cada 60s recarrega
   // tudo (garante que pedido apagado suma da tela).
@@ -505,8 +504,6 @@ export default function Pedidos() {
     const turnoOrders = Array.from(ordersRef.current.values())
       .filter((order: any) => (order.turnoId || '1') === turnoRef.current)
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    if (prevCount.current && turnoOrders.length > prevCount.current) playNewOrderSound();
-    prevCount.current = turnoOrders.length;
     setOrders(turnoOrders);
     setLoaded(true);
   };

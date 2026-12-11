@@ -673,6 +673,33 @@ export function playNewOrderSound() {
   } catch {}
 }
 
+// Som de novo pedido: um único áudio compartilhado, com trava por pedido e
+// entre abas/janelas abertas. Sem isso, o painel e a tela de Pedidos (ou duas
+// abas do admin) tocavam o mesmo aviso várias vezes para o mesmo pedido.
+let _notifAudio: HTMLAudioElement | null = null;
+export function playNotificationSound(key: string) {
+  try {
+    const now = Date.now();
+    const lastKey = localStorage.getItem('rincao_notif_sound_key') || '';
+    const lastAt = Number(localStorage.getItem('rincao_notif_sound_at') || 0);
+    if (key && lastKey === key && now - lastAt < 60000) return false;
+    if (now - lastAt < 1500) return false; // duas abas tocando juntas
+    localStorage.setItem('rincao_notif_sound_key', key || '');
+    localStorage.setItem('rincao_notif_sound_at', String(now));
+    if (!_notifAudio) {
+      _notifAudio = new Audio('/notification.mp3');
+      _notifAudio.volume = 0.8;
+      _notifAudio.preload = 'auto';
+    }
+    _notifAudio.pause();
+    _notifAudio.currentTime = 0;
+    _notifAudio.play().catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let _dropAudio: HTMLAudioElement | null = null;
 let _menuAudio: HTMLAudioElement | null = null;
 let _cashAudio: HTMLAudioElement | null = null;
