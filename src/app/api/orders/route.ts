@@ -228,6 +228,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
   }
   const authed = await isAuthed(req);
+  // Modo teste (só com sessão do painel): calcula tudo, mas NÃO cria pedido,
+  // cliente, comanda, movimento de caixa nem consome número. Assim um teste
+  // nunca entra na numeração real nem aparece nos relatórios.
+  const isTestOrder = !!b.test && authed;
+  if (b.test && !authed) {
+    return NextResponse.json({ error: 'Modo teste disponível apenas com sessão do painel.' }, { status: 401 });
+  }
 
   // removeItem / addItems / edit são ações do painel: exigem sessão válida.
   if (b.action && !authed) {
@@ -454,6 +461,7 @@ export async function POST(req: Request) {
       if (!b.district && parsed.district) b.district = parsed.district + (parsed.city ? `, ${parsed.city}` : '');
     } catch {}
   }
+  if (!isTestOrder) {
   if (b.customerPhone) {
     const phone = String(b.customerPhone).replace(/\D/g, '');
     const cpf = String(b.customerCpf || '').replace(/\D/g, '');
@@ -491,6 +499,7 @@ export async function POST(req: Request) {
       if (b.customerName) await prisma.customer.update({ where: { id: cust.id }, data: { name: b.customerName } });
       customerId = cust.id;
     }
+  }
   }
   // aceite automático: pedidos do cardápio já entram como confirmados, sem
   // precisar clicar em "Aceitar" no painel (PDV continua no fluxo do operador).
@@ -532,6 +541,32 @@ export async function POST(req: Request) {
     ? (siteFeePct > 0 ? Math.round(Math.max(0, subtotal + fee - Number(b.discount || 0)) * siteFeePct) / 100 : 0)
     : Math.max(0, Number(b.cardFee || 0));
   const total = Math.max(0, subtotal + fee - Number(b.discount || 0) + cardFee);
+
+  // teste simulado: devolve o que seria o pedido, sem gravar nada e sem
+  // consumir o próximo número de comanda.
+  if (isTestOrder) {
+    return NextResponse.json({
+      test: true,
+      preview: {
+        number: 0,
+        customerName: b.customerName || '',
+        customerPhone: b.customerPhone || '',
+        addressText: b.addressText || '',
+        type: orderType,
+        payment: b.payment || 'pix',
+        subtotal, deliveryFee: fee, discount: Number(b.discount || 0), cardFee, total,
+        note: b.note || '',
+        items: itemsIn.map((it: any) => ({
+          productId: it.productId || '',
+          name: it.name,
+          qty: Math.max(1, Math.floor(Number(it.qty || 1))),
+          unitPrice: Math.max(0, Number(it.unitPrice || 0)),
+          addonsJson: JSON.stringify(it.addons || []),
+          note: it.note || '',
+        })),
+      },
+    });
+  }
 
   const turnoSetting = await prisma.setting.findUnique({ where: { key: 'turno_number' } });
   const turnoId = turnoSetting?.value || '1';

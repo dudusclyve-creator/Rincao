@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle, Coins } from 'lucide-react';
-import { printReceiptText } from '@/lib/utils';
+import { Settings, Save, Clock, MapPin, Phone, Printer, QrCode, Truck, Store, Globe, Power, CreditCard, CheckCircle2, AlertTriangle, Coins, Bell } from 'lucide-react';
+import { printReceiptText, playNotificationSound, showToast } from '@/lib/utils';
 
 const DAYS = [
   { key: 'dom', label: 'Dom' }, { key: 'seg', label: 'Seg' }, { key: 'ter', label: 'Ter' },
@@ -383,6 +383,14 @@ export default function Config() {
             Imprime 2 vias assim que o pedido do cardápio chega. Funciona no app instalado (impressão silenciosa);
             no navegador use o botão Imprimir do pedido.
           </p>
+          <div>
+            <button type="button" onClick={() => { playNotificationSound(`teste:${Date.now()}`); showToast('Aviso de novo pedido tocado — nenhum pedido foi criado', 'success'); }}
+              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-[10px] font-bold transition-all hover:brightness-110 active:scale-95"
+              style={{ background: 'rgba(168,85,247,0.15)', color: '#c4b5fd', border: '1px solid rgba(168,85,247,0.3)' }}>
+              <Bell size={12} /> Testar aviso de novo pedido
+            </button>
+            <p className="text-[9px] mt-1 text-gray-600">Só toca o som do aviso. Não cria pedido nem ocupa numeração de comanda.</p>
+          </div>
         </div>
 
         {/* Taxas do cartão */}

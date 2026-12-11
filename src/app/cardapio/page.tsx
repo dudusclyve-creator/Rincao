@@ -1159,6 +1159,8 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'expired' | 'error'>('pending');
   const [pixLoading, setPixLoading] = useState(false);
   const [pixCodeCopied, setPixCodeCopied] = useState(false);
+  // modo teste (URL ?teste=1 + sessão do painel): simula o pedido sem gravar
+  const testMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('teste');
 
   const startPix = async (order: any) => {
     setPixLoading(true);
@@ -1293,6 +1295,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
     const pagandoEmPesos = moeda === 'UYU' && f.payment === 'dinheiro' && !isMesa;
     const orderNote = pagandoEmPesos ? notaComMoeda(baseNote, total * uyuPorReal, uyuPorReal) : baseNote;
     const order = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      test: testMode || undefined,
       customerName: f.name, customerPhone: f.phone, customerCpf: (deliveryType !== 'entrega' && !emitNota) ? '' : f.cpf,
       street: deliveryType === 'entrega' ? addr.street : '', number: deliveryType === 'entrega' ? addr.number : '',
       complement: deliveryType === 'entrega' ? addr.complement : '', district: deliveryType === 'entrega' ? `${addr.district}${addr.city ? `, ${addr.city}` : ''}` : '', reference: '',
@@ -1303,6 +1306,20 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
       note: orderNote, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons, note: i.note })),
       emitRequested: deliveryType === 'entrega' || emitNota,
     })}).then((r) => r.json());
+    // teste simulado: mostra o resumo, mas nada foi criado e nenhum número
+    // de comanda foi consumido.
+    if (order?.test) {
+      const p = order.preview || {};
+      setDone({
+        ...p,
+        test: true,
+        coords: orderCoords,
+        note: orderNote,
+        currency: pagandoEmPesos ? 'UYU' : 'BRL',
+        addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')),
+      });
+      return;
+    }
     // pedido recusado (produto esgotou, caixa fechado, etc.): avisa em vez de
     // abrir a tela de "pedido feito" com dados vazios
     if (!order?.id) {
@@ -1406,25 +1423,32 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
       note: done.note, addressText: done.addressText, payment: done.payment, coords: done.coords,
       subtotal: done.subtotal, deliveryFee: done.deliveryFee, discount: done.discount, total: done.total, cardFee: done.cardFee,
     });
+    const msgFinal = done.test ? msg.replace('*NOVO PEDIDO #0*', '*PEDIDO DE TESTE (SIMULAÇÃO)*') : msg;
     return (
       <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm">
         <div className="rounded-2xl p-6 max-w-md w-full text-center" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.1)' }}>
           <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto bg-green-50"><CheckCircle2 size={26} className="text-green-600" /></div>
-          <h2 className="text-xl font-bold text-gray-900 mt-3">Pedido #{done.number}!</h2>
-          <p className="text-xs mt-1 text-gray-400">Total {formatarMoeda(Number(done.total) || 0, done.currency === 'UYU' ? 'UYU' : 'BRL', uyuPorReal)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
+          <h2 className="text-xl font-bold text-gray-900 mt-3">{done.test ? 'Pedido de Teste' : `Pedido #${done.number}!`}</h2>
+          {done.test ? (
+            <p className="text-[11px] mt-1 font-semibold" style={{ color: '#b45309' }}>Modo teste: nada foi registrado e nenhuma comanda foi numerada.</p>
+          ) : (
+            <p className="text-xs mt-1 text-gray-400">Total {formatarMoeda(Number(done.total) || 0, done.currency === 'UYU' ? 'UYU' : 'BRL', uyuPorReal)} • {({ pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', credito: 'Crédito' } as Record<string, string>)[String(done.payment)] || titleCase(done.payment)}</p>
+          )}
           {done.coords && (
             <p className="text-[10px] mt-1.5 font-bold inline-flex items-center gap-1" style={{ color: '#16a34a' }}>
               <MapPin size={11} /> Ponto Exato Registrado para o Motoboy
             </p>
           )}
-          <pre className="text-left text-[10px] rounded-xl p-3 mt-3 whitespace-pre-wrap max-h-48 overflow-y-auto font-mono bg-gray-50 border border-gray-100 text-gray-700">{msg}</pre>
-          <button onClick={() => openWhatsApp(restaurant.whatsapp, msg)} className="block w-full rounded-xl py-3 font-bold text-white text-xs mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Enviar no WhatsApp</button>
+          <pre className="text-left text-[10px] rounded-xl p-3 mt-3 whitespace-pre-wrap max-h-48 overflow-y-auto font-mono bg-gray-50 border border-gray-100 text-gray-700">{msgFinal}</pre>
+          {!done.test && (
+            <button onClick={() => openWhatsApp(restaurant.whatsapp, msg)} className="block w-full rounded-xl py-3 font-bold text-white text-xs mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Enviar no WhatsApp</button>
+          )}
           {done.coords && deliveryType === 'entrega' && (
             <a href={mapsRouteLink(done.addressText, done.coords)} target="_blank" rel="noreferrer" className="block w-full rounded-xl py-3 font-bold text-xs mt-2 text-center transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#f3f4f6', color: '#3a2010', border: '1px solid #e5e7eb' }}>
               Abrir Localização no Maps
             </a>
           )}
-          <button onClick={() => { cart.clear(); onClose(); }} className="w-full text-[11px] mt-2 text-gray-400 hover:text-gray-600 transition-colors">Voltar ao Cardápio</button>
+          <button onClick={() => { if (!done.test) cart.clear(); onClose(); }} className="w-full text-[11px] mt-2 text-gray-400 hover:text-gray-600 transition-colors">{done.test ? 'Fechar teste' : 'Voltar ao Cardápio'}</button>
         </div>
       </div>
     );
