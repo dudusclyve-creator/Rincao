@@ -98,10 +98,11 @@ function CardapioPageInner() {
   // mesa veio do QR code (?mesa=<id>): o pedido sai com o numero da mesa
   const [mesa, setMesa] = useState<any>(null);
   const isPickupLabel = (a: string) => a === 'Retirada no local' || a === 'Consumo no local';
+  const realAddress = (v: string) => (v && !isPickupLabel(v) ? v : '');
+  // Trocar entre entrega/retirada/consumo no local nunca apaga o endereço digitado:
+  // o tipo manda no pedido e a entrega volta com o mesmo endereço salvo.
   const applyMode = (id: string) => {
-    let addr = addressText;
-    if (id === 'entrega') { if (!addressText || isPickupLabel(addressText)) addr = ''; }
-    else addr = id === 'retirada' ? 'Retirada no local' : 'Consumo no local';
+    const addr = realAddress(addressText) || realAddress(String(savedAddress?.addressText || ''));
     setDeliveryType(id);
     setAddressText(addr);
     try {
@@ -706,7 +707,7 @@ function CardapioPageInner() {
       )}
 
       {cartOpen && <CartDrawer onClose={() => { setCartOpen(false); setCartStep(0); }} onCheckout={() => { setCartOpen(false); setCheckout(true); }} initialStep={cartStep} products={data.products} deliveryType={deliveryType} setDeliveryType={setDeliveryType} addressText={addressText} setAddressText={(v: string) => { setAddressText(v); try { const prev = JSON.parse(localStorage.getItem('cardapio_saved_address') || 'null'); const sa = { phone: prev?.phone || '', addressText: v, deliveryType, coords: deliveryCoords, cep: deliveryCep }; localStorage.setItem('cardapio_saved_address', JSON.stringify(sa)); setSavedAddress(sa); } catch {} }} deliveryFee={taxaEntrega} deliveryZones={deliveryZones} applyMode={applyMode} isPickupLabel={isPickupLabel} mesa={mesa} coords={deliveryCoords} setCoords={setDeliveryCoords} cep={deliveryCep} setCep={setDeliveryCep} />}
-      {checkout && <CheckoutModal restaurant={R} onClose={() => setCheckout(false)} deliveryType={deliveryType} setDeliveryType={setDeliveryType} deliveryFee={taxaEntrega} addressText={addressText} setAddressText={setAddressText} coords={deliveryCoords} cart={cart} isPickupLabel={isPickupLabel} deliveryZones={deliveryZones} mesa={mesa} onDefineAddress={() => { setCheckout(false); setCartStep(2); setCartOpen(true); }}       onOrderDone={(order: any) => {
+      {checkout && <CheckoutModal restaurant={R} onClose={() => setCheckout(false)} deliveryType={deliveryType} setDeliveryType={setDeliveryType} applyMode={applyMode} deliveryFee={taxaEntrega} addressText={addressText} setAddressText={setAddressText} coords={deliveryCoords} cart={cart} isPickupLabel={isPickupLabel} deliveryZones={deliveryZones} mesa={mesa} onDefineAddress={() => { applyMode('entrega'); setCheckout(false); setCartStep(2); setCartOpen(true); }}       onOrderDone={(order: any) => {
         try {
           const lo = { number: order.number, date: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), total: cart.subtotal, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, note: i.note, addons: i.addons })) };
           localStorage.setItem('cardapio_last_order', JSON.stringify(lo));
@@ -949,7 +950,7 @@ function CartDrawer(props: any) {
         <h2 className="font-bold text-base" style={{ color: '#3a2515' }}>Seu carrinho</h2>
 
         {/* Botão de endereço */}
-        <button onClick={() => { if (mesa) return; setStep((s) => (s === 0 ? (deliveryType === 'entrega' ? 2 : 1) : 0)); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
+        <button onClick={() => { if (mesa) return; setStep((s) => (s === 0 ? 1 : 0)); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
           <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: addressText ? '#6b3a1f' : '#e0d5c8' }}>
             <svg className="w-4 h-4" style={{ color: addressText ? '#fff' : '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           </div>
@@ -966,13 +967,27 @@ function CartDrawer(props: any) {
             <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Como Receber?</p>
             <div className="space-y-1.5">
               {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada' }, { id: 'local', icon: Home, label: 'No local' }].map((t) => (
-                <button key={t.id} onClick={() => { if (t.id === 'entrega') { props.applyMode('entrega'); setStep(2); } else { props.applyMode(t.id); setStep(0); } }} className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left transition-all" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f5ebe0', color: '#5a4030' }}>
+                <button key={t.id} onClick={() => {
+                  if (t.id === 'entrega') {
+                    props.applyMode('entrega');
+                    // já tem endereço salvo: mantém e volta ao carrinho; senão abre o formulário
+                    setStep(addressText && !props.isPickupLabel(addressText) ? 0 : 2);
+                  } else {
+                    props.applyMode(t.id);
+                    setStep(0);
+                  }
+                }} className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left transition-all" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f5ebe0', color: '#5a4030' }}>
                   <t.icon size={14} />
                   <span className="text-[11px] font-bold flex-1">{t.label}</span>
-                  <span className="text-sm opacity-60">{t.id === 'entrega' ? '›' : '✓'}</span>
+                  <span className="text-sm opacity-60">{t.id === 'entrega' && addressText && !props.isPickupLabel(addressText) ? '✓' : t.id === 'entrega' ? '›' : '✓'}</span>
                 </button>
               ))}
             </div>
+            {deliveryType === 'entrega' && addressText && !props.isPickupLabel(addressText) && (
+              <button onClick={() => setStep(2)} className="w-full mt-1.5 text-[10px] font-semibold text-left px-1 py-1 underline" style={{ color: '#8a6a50' }}>
+                Editar endereço: {addressText}
+              </button>
+            )}
           </div>
         )}
 
@@ -1100,7 +1115,7 @@ function CartDrawer(props: any) {
 }
 
 /* ======================== CHECKOUT ======================== */
-function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, deliveryFee, addressText, setAddressText, coords, onOrderDone, savedAddress, isPickupLabel, onDefineAddress, deliveryZones, mesa }: any) {
+function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, applyMode, deliveryFee, addressText, setAddressText, coords, onOrderDone, savedAddress, isPickupLabel, onDefineAddress, deliveryZones, mesa }: any) {
   const { fmt, moeda, uyuPorReal } = useMoeda();
   const cart = useCart();
   const [f, setF] = useState({ name: '', phone: '', cpf: '', payment: 'pix', changeFor: '' });
@@ -1400,6 +1415,20 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, del
             </div>
             <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-all duration-200">✕</button>
           </div>
+
+          {!isMesa && (
+            <div className="mb-4">
+              <p className="text-[10px] font-semibold tracking-widest mb-2 text-gray-400">Como Receber?</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada' }, { id: 'local', icon: Home, label: 'No local' }].map((t) => (
+                  <button key={t.id} onClick={() => applyMode && applyMode(t.id)} className="flex flex-col items-center gap-1.5 rounded-xl py-3 text-[10px] font-semibold transition-all duration-200 border" style={deliveryType === t.id ? { borderColor: '#6b3a1f', background: '#6b3a1f', color: '#fff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' } : { borderColor: '#f0f0f0', background: '#f9f9f9', color: '#888' }}>
+                    <t.icon size={16} />
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2.5">
             <input className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Seu nome *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
