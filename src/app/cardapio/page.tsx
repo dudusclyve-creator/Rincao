@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useCart } from '@/lib/store';
-import { isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, type CartAddon, type Coords } from '@/lib/utils';
+import { isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, absoluteUrl, type CartAddon, type Coords } from '@/lib/utils';
 import { parseAddress as parseAddressText, flattenZones } from '@/lib/address';
 import { PixQr } from '@/components/PixQr';
 import { MoedaProvider, useMoeda, formatarMoeda } from '@/lib/moeda';
@@ -12,7 +12,7 @@ import {
   Star, Heart, Search, RotateCcw, Utensils, Sparkles, Flame, Snowflake, MapPin,
   AlertTriangle, Bike, Footprints, ClipboardList, Smartphone, Banknote,
   CreditCard, Check, ClipboardCopy, Package, Pizza, Cookie, Sandwich, CupSoda,
-  Drumstick, PlusCircle, CheckCircle2, X
+  Drumstick, PlusCircle, CheckCircle2, X, Link2
 } from 'lucide-react';
 
 type Product = any;
@@ -1442,6 +1442,27 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
           <pre className="text-left text-[10px] rounded-xl p-3 mt-3 whitespace-pre-wrap max-h-48 overflow-y-auto font-mono bg-gray-50 border border-gray-100 text-gray-700">{msgFinal}</pre>
           {!done.test && (
             <button onClick={() => openWhatsApp(restaurant.whatsapp, msg)} className="block w-full rounded-xl py-3 font-bold text-white text-xs mt-3 transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Enviar no WhatsApp</button>
+          )}
+          {!done.test && done.trackUrl && (
+            <div className="mt-2 space-y-2">
+              <a href={done.trackUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 w-full rounded-xl py-3 font-bold text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#3a2010', color: '#f0e6d8' }}>
+                <Link2 size={14} /> Acompanhar Pedido
+              </a>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(absoluteUrl(done.trackUrl));
+                    showToast('Link de acompanhamento copiado', 'success');
+                  } catch {
+                    showToast('Não foi possível copiar o link', 'warning');
+                  }
+                }}
+                className="flex items-center justify-center gap-2 w-full rounded-xl py-2.5 font-bold text-[11px] transition-all duration-200 active:scale-[0.98]"
+                style={{ background: '#f3f4f6', color: '#3a2010', border: '1px solid #e5e7eb' }}
+              >
+                <ClipboardCopy size={13} /> Copiar Link de Acompanhamento
+              </button>
+            </div>
           )}
           {done.coords && deliveryType === 'entrega' && (
             <a href={mapsRouteLink(done.addressText, done.coords)} target="_blank" rel="noreferrer" className="block w-full rounded-xl py-3 font-bold text-xs mt-2 text-center transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#f3f4f6', color: '#3a2010', border: '1px solid #e5e7eb' }}>

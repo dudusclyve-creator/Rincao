@@ -26,6 +26,8 @@ const PUBLIC_GET = [
   '/api/tables',
   // status do PIX do pedido (o link leva o token aleatorio do pedido)
   '/api/pix',
+  // acompanhamento do pedido: o link tem o token HMAC do pedido
+  '/api/track',
 ];
 
 // Escrita publica: login e criacao de pedido pelo cardapio.

@@ -7,6 +7,7 @@ import { parseAddress } from '@/lib/address';
 import { getPixConfig, sweepExpiredPix } from '@/lib/pix';
 import { parsePayments } from '@/lib/payments';
 import { adjustStockForSale } from '@/lib/costs';
+import { trackUrl } from '@/lib/track';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-trocar');
 
@@ -159,7 +160,7 @@ export async function GET(req: Request) {
     if (id) {
       const one = await prisma.order.findUnique({ where: { id }, include: { items: true, customer: true, table: true, driver: true } });
       if (!one) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
-      return NextResponse.json(one);
+      return NextResponse.json({ ...one, trackUrl: trackUrl(one.id) });
     }
 
     const status = searchParams.get('status');
@@ -211,7 +212,7 @@ export async function GET(req: Request) {
       if (!String(t.method || '').includes('pix')) continue;
       trocoPixPorPedido.set(t.orderId, Math.round(((trocoPixPorPedido.get(t.orderId) || 0) + Number(t.amount || 0)) * 100) / 100);
     }
-    const comTroco = enxuto.map((o: any) => ({ ...o, trocoPix: trocoPixPorPedido.get(o.id) || 0 }));
+    const comTroco = enxuto.map((o: any) => ({ ...o, trocoPix: trocoPixPorPedido.get(o.id) || 0, trackUrl: trackUrl(o.id) }));
     // PIX abandonado não pode inflar relatório: vence e sai como cancelado
     void sweepExpiredPix();
     return NextResponse.json(comTroco);
@@ -666,7 +667,7 @@ export async function POST(req: Request) {
 
   // pedidos de mesa (cardapio) pagam somente no fechamento da mesa (mesas/closeTable);
   // qualquer pedido entra no caixa apenas quando é concluído
-  return NextResponse.json({ ...order, cashRegisterOpen, pixPending });
+  return NextResponse.json({ ...order, cashRegisterOpen, pixPending, trackUrl: trackUrl(order.id) });
 }
 
 export async function PATCH(req: Request) {

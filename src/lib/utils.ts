@@ -769,6 +769,17 @@ export function openWhatsApp(phone: string, text?: string) {
   window.open(url, '_blank', 'noopener');
 }
 
+// Endereço público do site. O link de acompanhamento precisa abrir no celular
+// do cliente mesmo quando o painel está rodando no app portátil (localhost).
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://rincao.vercel.app').replace(/\/+$/, '');
+
+export function absoluteUrl(path?: string | null): string {
+  const p = String(path || '').trim();
+  if (!p) return '';
+  if (/^https?:\/\//i.test(p)) return p;
+  return `${SITE_URL}${p.startsWith('/') ? '' : '/'}${p}`;
+}
+
 // Link oficial de consulta da NFC-e (o mesmo QR Code impresso na nota).
 // O QR carrega "|" no parâmetro: codificar evita que o link quebre no WhatsApp.
 export function notaWhatsLink(o: any): string {
