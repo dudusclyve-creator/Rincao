@@ -403,8 +403,13 @@ export function buildNfce(order: any, fiscal: any, numero: number): BuildNfce {
     (troco > 0 ? `<vTroco>${f2(troco)}</vTroco>` : '') +
     '</pag>';
 
+  // data da venda (America/Sao_Paulo) para deixar o vinculo com o dia do pedido,
+  // ja que a NFC-e so pode ser autorizada com a data/hora real de emissao
+  const vendaDia = order.createdAt
+    ? new Date(new Date(order.createdAt).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/')
+    : '';
   const infCpl = cleanTxt(
-    `Pedido #${order.number} - Rincao Lanches${isRealDelivery && order.addressText ? ` - Entrega: ${String(order.addressText)}` : ''}`,
+    `Pedido #${order.number}${vendaDia ? ` - Venda de ${vendaDia}` : ''} - Rincao Lanches${isRealDelivery && order.addressText ? ` - Entrega: ${String(order.addressText)}` : ''}`,
     500
   );
 

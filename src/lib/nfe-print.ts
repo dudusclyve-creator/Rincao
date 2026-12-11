@@ -9,6 +9,14 @@ const PAY_LABEL: Record<string, string> = {
   credito: 'Cartão de crédito', cartao: 'Cartão',
 };
 
+// data no fuso de Brasília (AAAA-MM-DD -> DD/MM/AAAA)
+const dataBR = (v: any): string => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
+};
+
 // largura do DANFE na fonte normal: 576 dots / 12 dots por caractere = 48 colunas
 const DANFE_COLS = 48;
 
@@ -87,6 +95,10 @@ export function danfeTexto(o: any): string {
   } else {
     quebra(`CONSUMIDOR NÃO IDENTIFICADO${consumidorNome ? ' - ' + consumidorNome : ''}`).forEach(linha);
   }
+  const vendaDia = dataBR(o.createdAt);
+  const emissaoDia = dataBR(o.nfeIssuedAt);
+  if (vendaDia) linha(`Venda: ${vendaDia}`);
+  if (emissaoDia) linha(`Emissao: ${emissaoDia}`);
   sep();
 
   for (const it of o.items || []) {
@@ -151,6 +163,8 @@ export async function printDanfe(o: any) {
     const feeRow = (o.deliveryFee || 0) > 0 ? `<tr><td>1x Taxa de entrega</td><td class="r">${BRL(o.deliveryFee)}</td></tr>` : '';
     const payMap: any = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Cartão de débito', credito: 'Cartão de crédito', cartao: 'Cartão' };
     const chaveFmt = (o.nfeKey || '').replace(/(\d{4})(?=\d)/g, '$1 ');
+    const vendaDia = dataBR(o.createdAt);
+    const emissaoDia = dataBR(o.nfeIssuedAt);
 
     // mesmo criterio do cupom termico: mostra CPF/CNPJ do destinatario quando
     // a nota saiu identificada (o XML leva <dest><CPF> ou <dest><CNPJ>)
@@ -197,6 +211,7 @@ export async function printDanfe(o: any) {
       <div class="small">${docFmt
         ? `${nomeValido ? `${docLabel === 'CNPJ' ? 'DESTINATÁRIO' : 'CONSUMIDOR'}: ${escapeHtml(consumidorNome)}<br>` : ''}${docLabel}: ${docFmt}`
         : `CONSUMIDOR NÃO IDENTIFICADO${consumidorNome ? ` - ${escapeHtml(consumidorNome)}` : ''}`}</div>
+      ${vendaDia || emissaoDia ? `<div class="small">${vendaDia ? `Venda: ${vendaDia}` : ''}${vendaDia && emissaoDia ? ' | ' : ''}${emissaoDia ? `Emissao: ${emissaoDia}` : ''}</div>` : ''}
       <hr>
       <table>${rows}${feeRow}</table>
       <hr>
