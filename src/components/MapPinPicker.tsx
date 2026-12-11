@@ -162,6 +162,8 @@ export default function MapPinPicker({ address = '', value = null, onChange, hei
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
   const cacheRef = useRef<Map<string, GeocodeHit | null>>(new Map());
+  const lastQueryRef = useRef<string | null>(null);
+  const hadValueAtMountRef = useRef(!!value);
   const [status, setStatus] = useState<'idle' | 'loading' | 'found' | 'approx' | 'notfound' | 'error'>('idle');
   const [locating, setLocating] = useState(false);
   const [expanded, setExpanded] = useState(!!startExpanded);
@@ -280,6 +282,9 @@ export default function MapPinPicker({ address = '', value = null, onChange, hei
   // Busca o endereço no OpenStreetMap/Nominatim (sem chave). Tenta do mais
   // específico ao mais amplo e prioriza rua + número; se achar só a rua,
   // marca como aproximado e o cliente arrasta o pino até a entrada.
+  // Roda de novo sempre que rua/número/bairro/cidade mudam (ex.: ao digitar o
+  // número da casa o pino vai para o ponto exato), mas preserva o ponto que o
+  // cliente já tinha salvo/ajustado quando nada mudou.
   useEffect(() => {
     const parsed = parseAddress(address);
     const parts: AddressParts = {
@@ -289,10 +294,22 @@ export default function MapPinPicker({ address = '', value = null, onChange, hei
       city: String(city || parsed.city || '').trim(),
     };
     const q = String(address || '').trim();
-    if ((!q && !parts.street) || valueRef.current) return;
     if (!parts.street) return;
 
-    const cacheKey = stripAccents(q) || stripAccents(parts.street) || q;
+    // chave só com as partes: complemento e outros textos não forçam nova busca
+    const queryKey = [parts.street, parts.number, parts.district, parts.city]
+      .map((v) => stripAccents(v))
+      .join('|');
+    if (lastQueryRef.current === null) {
+      lastQueryRef.current = queryKey;
+      // ponto já salvo: mantém o ajuste do cliente
+      if (hadValueAtMountRef.current) return;
+    } else {
+      if (lastQueryRef.current === queryKey) return;
+      lastQueryRef.current = queryKey;
+    }
+
+    const cacheKey = queryKey || stripAccents(q) || stripAccents(parts.street);
     const cached = cacheRef.current.get(cacheKey);
     if (cached !== undefined) {
       if (cached) { setStatus(cached.exact ? 'found' : 'approx'); onChangeRef.current(cached.coords); }
@@ -334,7 +351,7 @@ export default function MapPinPicker({ address = '', value = null, onChange, hei
       }
     }, 700);
     return () => { alive = false; window.clearTimeout(t); };
-  }, [address, street, number, district, city, value?.lat, value?.lng]);
+  }, [address, street, number, district, city]);
 
   const useMyLocation = () => {
     if (!navigator.geolocation) { setStatus('error'); return; }

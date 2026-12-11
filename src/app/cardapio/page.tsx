@@ -1135,7 +1135,6 @@ function CartDrawer(props: any) {
             <button onClick={() => {
               if (!city || !bairro || !street || !num) { showToast('Escolha cidade, bairro e informe rua e número', 'warning'); return; }
               setAddressText(`${street}, ${num}${comp ? ' - ' + comp : ''} - ${bairro}, ${city}`);
-              props.applyMode('entrega');
               setAddrWarn(false);
               setStep(0);
             }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Salvar Endereço</button>
