@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw, Search, CalendarX, MessageCircle } from 'lucide-react';
+import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw, Search, CalendarX, MessageCircle, Image as ImageIcon } from 'lucide-react';
 import { BRL, showToast, norm, openWhatsApp, notaWhatsText } from '@/lib/utils';
-import { printDanfe } from '@/lib/nfe-print';
+import { printDanfe, compartilharDanfeImagem, baixarDanfeImagem } from '@/lib/nfe-print';
 import { PageLoading } from '@/components/PageLoading';
 
 const STATUS: Record<string, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
@@ -111,12 +111,28 @@ export default function NotasPage() {
     // o XML é grande: a lista não traz mais o conteúdo, busca na hora do download
     window.open(`/api/nfe?orderId=${encodeURIComponent(o.id)}`, '_blank');
   };
-  // envia a nota ao cliente pelo WhatsApp usando o link oficial de consulta
-  const shareWhats = (o: any) => {
+  // envia a imagem do DANFE ao cliente pelo WhatsApp
+  const shareWhats = async (o: any) => {
     const texto = notaWhatsText(o);
     const fone = String(o?.customer?.phone || o?.customerPhone || '').replace(/\D/g, '');
-    if (fone) { openWhatsApp(fone, texto); return; }
-    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    const r = await compartilharDanfeImagem(o, texto);
+    if (!r.ok) { showToast(r.erro || 'Não foi possível gerar a imagem da nota', 'error', 7000); return; }
+    if (r.modo === 'share') return;
+    // desktop/app: abre a conversa e deixa a imagem copiada (ou baixada) para anexar
+    if (fone) openWhatsApp(fone, texto);
+    else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    showToast(
+      r.modo === 'clipboard'
+        ? 'Imagem da nota copiada. No WhatsApp, cole com Ctrl+V.'
+        : 'Imagem da nota baixada. Anexe no WhatsApp.',
+      'success',
+      7000
+    );
+  };
+  const saveImg = async (o: any) => {
+    const r = await baixarDanfeImagem(o);
+    if (!r.ok) { showToast(r.erro || 'Não foi possível gerar a imagem da nota', 'error', 7000); return; }
+    showToast('Imagem da nota baixada', 'success');
   };
   const cancelNota = async (o: any, motivo: string) => {
     const r = await fetch('/api/nfe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', orderId: o.id, motivo }) });
@@ -280,8 +296,11 @@ export default function NotasPage() {
                         <button onClick={() => { printDanfe(o).then((r: any) => { if (!r?.ok) showToast(r?.error || 'Não foi possível imprimir o DANFE', 'error'); }); }} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80' }} title="Imprimir 2ª via do DANFE">
                           <Printer size={10} /> Imprimir
                         </button>
-                        <button onClick={() => shareWhats(o)} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(37,211,102,0.12)', color: '#4ade80' }} title="Enviar a nota no WhatsApp">
+                        <button onClick={() => shareWhats(o)} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(37,211,102,0.12)', color: '#4ade80' }} title="Enviar a imagem da nota no WhatsApp">
                           <MessageCircle size={10} /> WhatsApp
+                        </button>
+                        <button onClick={() => saveImg(o)} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(168,85,247,0.12)', color: '#c4b5fd' }} title="Baixar a imagem da nota (PNG)">
+                          <ImageIcon size={10} /> Imagem
                         </button>
                         <button onClick={() => { setCancelMotivo(`Cancelamento do pedido #${o.number} solicitado pelo cliente`); setCancelDialog(o); }} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }} title="Cancelar nota (até 30 min após a emissão)">
                           <X size={10} /> Cancelar

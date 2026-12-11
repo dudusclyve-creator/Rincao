@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText } from '@/lib/utils';
-import { printDanfe } from '@/lib/nfe-print';
+import { printDanfe, compartilharDanfeImagem } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send } from 'lucide-react';
@@ -697,12 +697,23 @@ export default function Pedidos() {
     load(true);
   };
 
-  // envia a nota ao cliente: link oficial de consulta da SEFAZ (o mesmo do QR)
-  const shareNfeWhats = (o: any) => {
+  // envia a imagem do DANFE ao cliente pelo WhatsApp (no celular usa o menu
+  // nativo; no desktop copia a imagem para colar no WhatsApp)
+  const shareNfeWhats = async (o: any) => {
     const texto = notaWhatsText(o);
     const fone = String(o?.customer?.phone || o?.customerPhone || '').replace(/\D/g, '');
-    if (fone) { openWhatsApp(fone, texto); return; }
-    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    const r = await compartilharDanfeImagem(o, texto);
+    if (!r.ok) { showToast(r.erro || 'Não foi possível gerar a imagem da nota', 'error', 7000); return; }
+    if (r.modo === 'share') return;
+    if (fone) openWhatsApp(fone, texto);
+    else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    showToast(
+      r.modo === 'clipboard'
+        ? 'Imagem da nota copiada. No WhatsApp, cole com Ctrl+V.'
+        : 'Imagem da nota baixada. Anexe no WhatsApp.',
+      'success',
+      7000
+    );
   };
 
   const cancelNfe = async (o: any, motivo: string) => {

@@ -244,3 +244,120 @@ export async function printDanfe(o: any) {
     return { ok: false, error: 'Falha ao gerar o DANFE: ' + (e?.message || e) };
   }
 }
+
+// ---------- imagem do DANFE (para enviar no WhatsApp) ----------
+// Gera o cupom como PNG usando o mesmo texto do DANFE térmico, com o QR Code
+// desenhado no lugar do marcador [[QR]]. Serve para mandar o "print" da nota.
+export async function danfeImagemBlob(o: any): Promise<Blob> {
+  const linhas = danfeTexto(o).split('\n');
+  const qrTexto = String(o.nfeQrCode || '');
+  const qrData = qrTexto
+    ? await QRCode.toDataURL(qrTexto, { width: 640, margin: 1, color: { dark: '#000000', light: '#ffffff' } })
+    : '';
+  const qrImg = qrData
+    ? await new Promise<HTMLImageElement>((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error('Falha ao carregar o QR Code'));
+        im.src = qrData;
+      })
+    : null;
+
+  const cols = 48;
+  const fontSize = 20;
+  const font = `bold ${fontSize}px "Courier New", monospace`;
+  const metric = document.createElement('canvas').getContext('2d');
+  if (!metric) throw new Error('Canvas não disponível');
+  metric.font = font;
+  const charW = metric.measureText('0').width;
+  const padding = fontSize;
+  const W = Math.ceil(cols * charW + padding * 2);
+  const lineH = Math.round(fontSize * 1.3);
+  const qrSize = Math.round(W * 0.6);
+  const H = padding * 2 + linhas.length * lineH + (qrImg ? qrSize : 0);
+
+  // 2x para o texto sair nítido no celular
+  const scale = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas não disponível');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000000';
+  ctx.font = font;
+  ctx.textBaseline = 'top';
+
+  let y = padding;
+  for (const linha of linhas) {
+    if (linha.trim() === '[[QR]]') {
+      if (qrImg) ctx.drawImage(qrImg, (W - qrSize) / 2, y, qrSize, qrSize);
+      y += qrSize + lineH * 0.4;
+    } else {
+      ctx.fillText(linha, padding, y);
+      y += lineH;
+    }
+  }
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao gerar a imagem'))), 'image/png');
+  });
+}
+
+export function baixarImagemBlob(blob: Blob, nome: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+export async function baixarDanfeImagem(o: any): Promise<{ ok: boolean; erro?: string }> {
+  try {
+    const blob = await danfeImagemBlob(o);
+    baixarImagemBlob(blob, `danfe-${o?.nfeNumber || o?.number || 'nota'}.png`);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, erro: e?.message || 'Falha ao gerar a imagem' };
+  }
+}
+
+// Tenta compartilhar a imagem direto pelo menu do sistema (celular/navegador).
+// No desktop/app, copia a imagem para a área de transferência e baixa uma cópia,
+// para o operador colar (Ctrl+V) ou anexar no WhatsApp.
+export async function compartilharDanfeImagem(
+  o: any,
+  texto: string
+): Promise<{ ok: boolean; modo: 'share' | 'clipboard' | 'download'; erro?: string }> {
+  try {
+    const blob = await danfeImagemBlob(o);
+    const nome = `danfe-${o?.nfeNumber || o?.number || 'nota'}.png`;
+    const file = new File([blob], nome, { type: 'image/png' });
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: texto });
+        return { ok: true, modo: 'share' };
+      }
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return { ok: true, modo: 'share' };
+      // segue para o fallback
+    }
+
+    let copiou = false;
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copiou = true;
+      }
+    } catch {}
+    baixarImagemBlob(blob, nome);
+    return { ok: true, modo: copiou ? 'clipboard' : 'download' };
+  } catch (e: any) {
+    return { ok: false, modo: 'download', erro: e?.message || 'Falha ao gerar a imagem' };
+  }
+}
