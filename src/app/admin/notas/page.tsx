@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw, Search, CalendarX } from 'lucide-react';
-import { BRL, showToast, norm } from '@/lib/utils';
+import { FileText, Copy, Check, ExternalLink, CalendarDays, Printer, X, CheckCircle2, XCircle, AlertTriangle, Clock, Hourglass, Wallet, RefreshCw, Search, CalendarX, MessageCircle } from 'lucide-react';
+import { BRL, showToast, norm, openWhatsApp, notaWhatsText } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { PageLoading } from '@/components/PageLoading';
 
@@ -110,6 +110,13 @@ export default function NotasPage() {
   const openXml = (o: any) => {
     // o XML é grande: a lista não traz mais o conteúdo, busca na hora do download
     window.open(`/api/nfe?orderId=${encodeURIComponent(o.id)}`, '_blank');
+  };
+  // envia a nota ao cliente pelo WhatsApp usando o link oficial de consulta
+  const shareWhats = (o: any) => {
+    const texto = notaWhatsText(o);
+    const fone = String(o?.customer?.phone || o?.customerPhone || '').replace(/\D/g, '');
+    if (fone) { openWhatsApp(fone, texto); return; }
+    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
   };
   const cancelNota = async (o: any, motivo: string) => {
     const r = await fetch('/api/nfe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', orderId: o.id, motivo }) });
@@ -272,6 +279,9 @@ export default function NotasPage() {
                       <>
                         <button onClick={() => { printDanfe(o).then((r: any) => { if (!r?.ok) showToast(r?.error || 'Não foi possível imprimir o DANFE', 'error'); }); }} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80' }} title="Imprimir 2ª via do DANFE">
                           <Printer size={10} /> Imprimir
+                        </button>
+                        <button onClick={() => shareWhats(o)} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(37,211,102,0.12)', color: '#4ade80' }} title="Enviar a nota no WhatsApp">
+                          <MessageCircle size={10} /> WhatsApp
                         </button>
                         <button onClick={() => { setCancelMotivo(`Cancelamento do pedido #${o.number} solicitado pelo cliente`); setCancelDialog(o); }} className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-1 rounded" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }} title="Cancelar nota (até 30 min após a emissão)">
                           <X size={10} /> Cancelar

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel } from '@/lib/utils';
+import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText } from '@/lib/utils';
 import { printDanfe } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
@@ -130,7 +130,7 @@ function trocoDoPedido(o: any) {
   return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
 }
 
-function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, onSendDriver, draggable, onDragStart, onDragEnd }: any) {
+function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, onSendDriver, onShareWhats, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
@@ -307,6 +307,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
                   {o.nfeStatus === 'issued' && (
                     <div className="flex gap-1.5 pt-1">
                       <button onClick={(e) => { e.stopPropagation(); onNfe(o, 'danfe'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>DANFE</button>
+                      <button onClick={(e) => { e.stopPropagation(); onShareWhats?.(o); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(37,211,102,0.15)', color: '#4ade80' }}>WhatsApp</button>
                       <button onClick={(e) => { e.stopPropagation(); window.open(`/api/nfe?orderId=${o.id}&doc=xml`, '_blank'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>XML</button>
                       <button onClick={(e) => { e.stopPropagation(); onNfe(o, 'cancel'); }} className="px-2 py-1 rounded text-[10px] font-bold" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>✕ Cancelar nota</button>
                     </div>
@@ -696,6 +697,14 @@ export default function Pedidos() {
     load(true);
   };
 
+  // envia a nota ao cliente: link oficial de consulta da SEFAZ (o mesmo do QR)
+  const shareNfeWhats = (o: any) => {
+    const texto = notaWhatsText(o);
+    const fone = String(o?.customer?.phone || o?.customerPhone || '').replace(/\D/g, '');
+    if (fone) { openWhatsApp(fone, texto); return; }
+    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+  };
+
   const cancelNfe = async (o: any, motivo: string) => {
     document.body.style.cursor = 'wait';
     const { ok, d } = await nfeApi({ action: 'cancel', orderId: o.id, motivo });
@@ -940,7 +949,7 @@ export default function Pedidos() {
               {col.orders.map((o) => (
                 <OrderCard
                   key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder}
-                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador}
+                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats}
                   draggable onDragStart={setDragId} onDragEnd={() => { setDragId(null); setDragOverCol(null); }}
                 />
               ))}
@@ -980,7 +989,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {concluidos.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {concluidos.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
               ))}
             </div>
           </div>
@@ -994,7 +1003,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {cancelados.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {cancelados.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
               ))}
             </div>
           </div>

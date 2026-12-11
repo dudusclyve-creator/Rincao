@@ -769,6 +769,26 @@ export function openWhatsApp(phone: string, text?: string) {
   window.open(url, '_blank', 'noopener');
 }
 
+// Link oficial de consulta da NFC-e (o mesmo QR Code impresso na nota).
+// O QR carrega "|" no parâmetro: codificar evita que o link quebre no WhatsApp.
+export function notaWhatsLink(o: any): string {
+  const qr = String(o?.nfeQrCode || '').trim();
+  return qr ? qr.replace(/\|/g, '%7C') : '';
+}
+
+// Mensagem pronta para enviar a nota ao cliente no WhatsApp.
+export function notaWhatsText(o: any): string {
+  const L: string[] = [];
+  L.push(`*Nota fiscal - Pedido #${o?.number ?? ''}*`);
+  L.push(`NFC-e ${o?.nfeNumber ?? ''} - ${BRL(Number(o?.total || 0))}`);
+  if (o?.customerName) L.push(String(o.customerName));
+  const key = String(o?.nfeKey || '').replace(/\D/g, '');
+  if (key) L.push(`Chave: ${key.replace(/(\d{4})(?=\d)/g, '$1 ').trim()}`);
+  const link = notaWhatsLink(o);
+  if (link) { L.push(''); L.push('Abra a nota:'); L.push(link); }
+  return L.join('\n');
+}
+
 // Toast system
 type ToastType = 'success' | 'error' | 'info' | 'warning';
 let _toastTimeout: ReturnType<typeof setTimeout> | null = null;
