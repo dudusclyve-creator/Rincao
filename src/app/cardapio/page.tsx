@@ -945,10 +945,19 @@ function CartDrawer(props: any) {
   const fee = deliveryType === 'entrega' ? deliveryFee : 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center lg:hidden backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-t-2xl p-4 max-h-[85vh] overflow-y-auto" style={{ background: 'white', color: '#333', boxShadow: '0 -8px 32px rgba(0,0,0,0.1)' }} onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-bold text-base" style={{ color: '#3a2515' }}>Seu carrinho</h2>
+    <div className="fixed inset-0 z-50 lg:hidden" style={{ background: '#fff', color: '#333' }}>
+      <div className="w-full h-[100dvh] flex flex-col" style={{ background: '#fff' }}>
+        {/* Cabeçalho: voltar para o cardápio (seguir comprando) */}
+        <div className="shrink-0 flex items-center gap-2 px-3 py-3" style={{ borderBottom: '1px solid #f0ebe5' }}>
+          <button onClick={onClose} aria-label="Voltar e continuar comprando" title="Continuar comprando" className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95" style={{ background: '#f5ebe0', color: '#6b3a1f' }}>
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <h2 className="font-bold text-base" style={{ color: '#3a2515' }}>Seu carrinho</h2>
+          <span className="ml-auto text-[10px] font-semibold shrink-0" style={{ color: '#b8906a' }}>{cart.items.reduce((s, i) => s + i.qty, 0)} {cart.items.reduce((s, i) => s + i.qty, 0) === 1 ? 'item' : 'itens'}</span>
+        </div>
 
+        {/* Conteúdo rolável */}
+        <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
         {/* Botão de endereço */}
         <button onClick={() => { if (mesa) return; setStep((s) => (s === 0 ? 1 : 0)); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
           <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: addressText ? '#6b3a1f' : '#e0d5c8' }}>
@@ -1098,7 +1107,10 @@ function CartDrawer(props: any) {
           {fee > 0 && <div className="flex justify-between" style={{ color: '#b8906a' }}><span>Entrega</span><span style={{ color: '#5a4030' }}>{fmt(fee)}</span></div>}
           <div className="flex justify-between text-base font-bold pt-1" style={{ color: '#3a2515', borderTop: '1px solid #f0ebe5' }}><span>Total</span><span>{fmt(Math.max(0, cart.subtotal + fee))}</span></div>
         </div>
-        <div className="sticky bottom-0 pt-3 pb-1 -mx-1 px-1" style={{ background: 'linear-gradient(to top, #ffffff 72%, rgba(255,255,255,0))' }}>
+        </div>
+
+        {/* Rodapé fixo: só finalizar */}
+        <div className="shrink-0 px-4 pt-3" style={{ borderTop: '1px solid #f0ebe5', paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <button onClick={() => {
             if (deliveryType === 'entrega' && (!addressText || props.isPickupLabel(addressText) || /RETIRADA|CONSUMO NO LOCAL|BALC[ÃA]O/i.test(addressText))) {
               setAddrWarn(true);
@@ -1107,7 +1119,6 @@ function CartDrawer(props: any) {
             }
             onCheckout();
           }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {fmt(Math.max(0, cart.subtotal + fee))}</button>
-          <button onClick={onClose} className="w-full text-center text-[10px] mt-2" style={{ color: '#b8906a' }}>Continuar comprando</button>
         </div>
       </div>
     </div>
