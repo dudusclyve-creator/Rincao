@@ -10,7 +10,7 @@ import MoedaSelector from '@/components/MoedaSelector';
 import { notaComMoeda } from '@/lib/moeda-nota';
 import {
   Star, Heart, Search, RotateCcw, Utensils, Sparkles, Flame, Snowflake, MapPin,
-  AlertTriangle, Bike, Footprints, Home, ClipboardList, Smartphone, Banknote,
+  AlertTriangle, Bike, Footprints, ClipboardList, Smartphone, Banknote,
   CreditCard, Check, ClipboardCopy, Package, Pizza, Cookie, Sandwich, CupSoda,
   Drumstick, PlusCircle, CheckCircle2, X
 } from 'lucide-react';
@@ -75,7 +75,7 @@ function CardapioPageInner() {
   const [cartStep, setCartStep] = useState(0);
   const [checkout, setCheckout] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
-  const [deliveryType, setDeliveryType] = useState('entrega');
+  const [deliveryType, setDeliveryType] = useState('');
   const [addressText, setAddressText] = useState('');
   const [deliveryStep, setDeliveryStep] = useState(0);
   const [deliveryCity, setDeliveryCity] = useState('');
@@ -155,12 +155,12 @@ function CardapioPageInner() {
       if (sa) {
         const parsed = JSON.parse(sa);
         setSavedAddress(parsed);
-        if (parsed?.addressText) {
-          const at = String(parsed.addressText);
-          let dt = parsed.deliveryType || 'entrega';
+        if (parsed?.addressText || parsed?.deliveryType) {
+          const at = String(parsed.addressText || '');
+          let dt = parsed.deliveryType || (at ? 'entrega' : '');
           if (isPickupLabel(at) && dt === 'entrega') dt = at === 'Retirada no local' ? 'retirada' : 'local'; // corrige dado antigo salvo com tipo errado
           setAddressText(at);
-          setDeliveryType(dt);
+          if (dt) setDeliveryType(dt);
         }
         // ponto exato salvo: o cliente que pediu uma vez já volta com o pino
         const sc = parsed?.coords;
@@ -509,7 +509,7 @@ function CardapioPageInner() {
                   <svg className="w-4 h-4" style={{ color: '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                 </div>
                 <div>
-                  <p className="text-[12px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
+                  <p className="text-[12px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Escolha como receber'}</p>
                   {deliveryType === 'entrega' && <p className="text-[10px]" style={{ color: '#b8906a' }}>{addressText && !isPickupLabel(addressText) ? fmt(taxaEntrega) : 'Defina o endereço'}</p>}
                 </div>
               </div>
@@ -567,7 +567,8 @@ function CardapioPageInner() {
             <div className="px-4 pb-4 pt-2" style={{ borderTop: '1px solid #f0ebe5' }}>
               {cart.items.length > 0 && (
                 <>
-                  <button onClick={() => setCheckout(true)} disabled={!open} className="w-full rounded-xl py-3 font-bold text-white text-[13px] transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: '#6b3a1f' }}>Finalizar pedido</button>
+                  <button onClick={() => setCheckout(true)} disabled={!open || !deliveryType} className="w-full rounded-xl py-3 font-bold text-white text-[13px] transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: deliveryType ? '#6b3a1f' : '#9ca3af' }}>Finalizar pedido</button>
+                  {!deliveryType && open && <p className="text-center text-[10px] mt-1.5 font-semibold" style={{ color: '#b8906a' }}>Escolha como receber para finalizar</p>}
                   {!open && <p className="text-center text-[10px] mt-1.5 font-semibold" style={{ color: '#dc2626' }}>Estabelecimento fechado no momento</p>}
                 </>
               )}
@@ -582,8 +583,8 @@ function CardapioPageInner() {
                 <div className="space-y-1.5">
                   {[
                     { id: 'entrega', icon: Bike, label: 'Entrega', desc: 'A gente leva até você' },
-                    { id: 'retirada', icon: Footprints, label: 'Retirada', desc: 'Você retira no local' },
-                    { id: 'local', icon: Home, label: 'Consumo no local', desc: 'Você consome no local' },
+                    { id: 'retirada', icon: Footprints, label: 'Retirada no local', desc: 'Você retira no local' },
+                    { id: 'local', icon: Utensils, label: 'Consumo no local', desc: 'Você consome no local' },
                   ].map((t) => (
                     <button key={t.id} onClick={() => {
                       if (t.id === 'entrega') { applyMode('entrega'); setDeliveryStep(1); }
@@ -958,51 +959,61 @@ function CartDrawer(props: any) {
 
         {/* Conteúdo rolável */}
         <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
-        {/* Botão de endereço */}
-        <button onClick={() => { if (mesa) return; setStep((s) => (s === 0 ? 1 : 0)); }} className="w-full flex items-center gap-2.5 mt-3 p-2.5 rounded-xl transition-all" style={{ background: addressText ? '#f5ebe0' : '#f9f9f9', border: `1px solid ${addressText ? '#e0d0c0' : '#eee'}` }}>
-          <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: addressText ? '#6b3a1f' : '#e0d5c8' }}>
-            <svg className="w-4 h-4" style={{ color: addressText ? '#fff' : '#6b3a1f' }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        {/* Como receber: opções sempre visíveis */}
+        <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Como Receber?</p>
+        {mesa ? (
+          <div className="flex items-center gap-2.5 p-2.5 rounded-xl" style={{ background: '#f5ebe0', border: '1px solid #e0d0c0' }}>
+            <Utensils size={15} style={{ color: '#6b3a1f' }} />
+            <span className="text-[11px] font-bold" style={{ color: '#3a2515' }}>Mesa {mesa.number} — consumo no local</span>
           </div>
-          <div className="text-left flex-1 min-w-0">
-            <p className="text-[11px] font-bold" style={{ color: '#3a2515' }}>{mesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? (addressText && !props.isPickupLabel(addressText) ? addressText : 'Adicionar endereço') : deliveryType === 'retirada' ? 'Retirada no local' : deliveryType === 'local' ? 'Consumo no local' : 'Adicionar endereço'}</p>
-            {deliveryType === 'entrega' && <p className="text-[9px]" style={{ color: '#b8906a' }}>{addressText && !props.isPickupLabel(addressText) ? fmt(deliveryFee) : 'Toque para escolher cidade e bairro'}</p>}
-          </div>
-          <svg className="w-4 h-4 shrink-0" style={{ color: '#b8906a', transform: step !== 0 ? 'rotate(180deg)' : '', transition: 'transform 0.2s', opacity: mesa ? 0 : 1 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
-        </button>
-
-        {/* Fluxo de endereço mobile */}
-        {step === 1 && !mesa && (
-          <div className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
-            <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Como Receber?</p>
-            <div className="space-y-1.5">
-              {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada' }, { id: 'local', icon: Home, label: 'No local' }].map((t) => (
-                <button key={t.id} onClick={() => {
-                  if (t.id === 'entrega') {
-                    props.applyMode('entrega');
-                    // já tem endereço salvo: mantém e volta ao carrinho; senão abre o formulário
-                    setStep(addressText && !props.isPickupLabel(addressText) ? 0 : 2);
-                  } else {
-                    props.applyMode(t.id);
-                    setStep(0);
-                  }
-                }} className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left transition-all" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff' } : { background: '#f5ebe0', color: '#5a4030' }}>
-                  <t.icon size={14} />
-                  <span className="text-[11px] font-bold flex-1">{t.label}</span>
-                  <span className="text-sm opacity-60">{t.id === 'entrega' && addressText && !props.isPickupLabel(addressText) ? '✓' : t.id === 'entrega' ? '›' : '✓'}</span>
-                </button>
-              ))}
-            </div>
-            {deliveryType === 'entrega' && addressText && !props.isPickupLabel(addressText) && (
-              <button onClick={() => setStep(2)} className="w-full mt-1.5 text-[10px] font-semibold text-left px-1 py-1 underline" style={{ color: '#8a6a50' }}>
-                Editar endereço: {addressText}
+        ) : (
+          <div className="space-y-1.5">
+            {[
+              { id: 'entrega', icon: Bike, label: 'Entrega', desc: 'A gente leva até você' },
+              { id: 'retirada', icon: Footprints, label: 'Retirada no local', desc: 'Você retira no balcão' },
+              { id: 'local', icon: Utensils, label: 'Consumo no local', desc: 'Você consome aqui' },
+            ].map((t) => (
+              <button key={t.id} onClick={() => {
+                props.applyMode(t.id);
+                if (t.id === 'entrega') setStep(addressText && !props.isPickupLabel(addressText) ? 0 : 2);
+                else setStep(0);
+              }} className="w-full flex items-center gap-2.5 p-2.5 rounded-xl text-left transition-all active:scale-[0.99]" style={deliveryType === t.id ? { background: '#6b3a1f', color: '#fff', border: '1px solid #6b3a1f' } : { background: '#f5ebe0', color: '#5a4030', border: '1px solid #e6d6c6' }}>
+                <t.icon size={16} className="shrink-0" />
+                <span className="flex-1 min-w-0">
+                  <span className="text-[11px] font-bold block">{t.label}</span>
+                  <span className="text-[9px] block" style={{ opacity: 0.55 }}>{t.desc}</span>
+                </span>
+                <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0" style={deliveryType === t.id ? { background: '#fff', color: '#6b3a1f' } : { border: '1px solid #d8c4b2', color: 'transparent' }}>
+                  <Check size={12} />
+                </span>
               </button>
-            )}
+            ))}
+          </div>
+        )}
+
+        {/* Endereço da entrega */}
+        {!mesa && deliveryType === 'entrega' && (
+          <div className="mt-2 p-3 rounded-xl flex items-start gap-2" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
+            <MapPin size={14} className="shrink-0 mt-0.5" style={{ color: '#6b3a1f' }} />
+            <div className="flex-1 min-w-0">
+              {addressText && !props.isPickupLabel(addressText) ? (
+                <>
+                  <p className="text-[10px] font-bold" style={{ color: '#3a2515' }}>{addressText}</p>
+                  <p className="text-[9px]" style={{ color: '#b8906a' }}>Entrega {fmt(deliveryFee)}</p>
+                </>
+              ) : (
+                <p className="text-[10px] font-semibold" style={{ color: '#9a3412' }}>Informe o endereço para a entrega.</p>
+              )}
+            </div>
+            <button onClick={() => setStep(2)} className="text-[10px] font-bold shrink-0 underline" style={{ color: '#6b3a1f' }}>
+              {addressText && !props.isPickupLabel(addressText) ? 'Editar' : 'Informar'}
+            </button>
           </div>
         )}
 
         {step === 2 && !mesa && (
           <div ref={addrRef} className="mt-2 p-3 rounded-xl" style={{ background: '#fdfcfa', border: '1px solid #e8e0d8' }}>
-            <button onClick={() => setStep(1)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
+            <button onClick={() => setStep(0)} className="text-[10px] font-semibold mb-2" style={{ color: '#6b3a1f' }}>← Voltar</button>
             <p className="text-[9px] font-semibold tracking-widest mb-2" style={{ color: '#b8906a' }}>Endereço de entrega</p>
 
             {addrWarn && !(addressText && !props.isPickupLabel(addressText)) && (
@@ -1111,14 +1122,15 @@ function CartDrawer(props: any) {
 
         {/* Rodapé fixo: só finalizar */}
         <div className="shrink-0 px-4 pt-3" style={{ borderTop: '1px solid #f0ebe5', paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-          <button onClick={() => {
+          {!deliveryType && <p className="text-[9px] font-semibold text-center mb-2" style={{ color: '#b8906a' }}>Escolha como receber para finalizar</p>}
+          <button disabled={!deliveryType} onClick={() => {
             if (deliveryType === 'entrega' && (!addressText || props.isPickupLabel(addressText) || /RETIRADA|CONSUMO NO LOCAL|BALC[ÃA]O/i.test(addressText))) {
               setAddrWarn(true);
               setStep(2);
               return;
             }
             onCheckout();
-          }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98]" style={{ background: '#6b3a1f' }}>Finalizar • {fmt(Math.max(0, cart.subtotal + fee))}</button>
+          }} className="w-full rounded-xl py-3 font-bold text-white text-xs transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: deliveryType ? '#6b3a1f' : '#9ca3af' }}>Finalizar • {fmt(Math.max(0, cart.subtotal + fee))}</button>
         </div>
       </div>
     </div>
@@ -1254,6 +1266,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
 
   const finish = async () => {
     if (submitting) return;
+    if (!deliveryType) { showToast('Escolha como receber para finalizar', 'warning'); return; }
     if (!f.name || !f.phone) { showToast('Informe nome e telefone', 'warning'); return; }
     if (f.phone.replace(/\D/g, '').length < 8) { showToast('Telefone incompleto — informe DDD + número (BR) ou +598...', 'warning'); return; }
     if (deliveryType === 'entrega' && !addrOk) { showToast('Informe o endereço da entrega', 'warning'); return; }
@@ -1316,7 +1329,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
             </div>
             <h2 className="text-lg font-bold text-gray-900 mt-2">Pedido #{pix.order?.number} — PIX</h2>
             <p className="text-[11px] text-gray-400 mt-0.5">
-              {isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada' : 'No local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
+              {isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada no local' : 'Consumo no local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
             </p>
             <p className="text-2xl font-black text-gray-900 mt-3">{formatarMoeda(Number(pix.total || pix.order?.total || 0), 'BRL')}</p>
           </div>
@@ -1422,7 +1435,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Finalizar pedido</h2>
-              <p className="text-[11px] mt-0.5 text-gray-400">{isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada' : 'No local'}</p>
+              <p className="text-[11px] mt-0.5 text-gray-400">{isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada no local' : 'Consumo no local'}</p>
             </div>
             <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-all duration-200">✕</button>
           </div>
@@ -1431,8 +1444,8 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
             <div className="mb-4">
               <p className="text-[10px] font-semibold tracking-widest mb-2 text-gray-400">Como Receber?</p>
               <div className="grid grid-cols-3 gap-2">
-                {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada' }, { id: 'local', icon: Home, label: 'No local' }].map((t) => (
-                  <button key={t.id} onClick={() => applyMode && applyMode(t.id)} className="flex flex-col items-center gap-1.5 rounded-xl py-3 text-[10px] font-semibold transition-all duration-200 border" style={deliveryType === t.id ? { borderColor: '#6b3a1f', background: '#6b3a1f', color: '#fff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' } : { borderColor: '#f0f0f0', background: '#f9f9f9', color: '#888' }}>
+                {[{ id: 'entrega', icon: Bike, label: 'Entrega' }, { id: 'retirada', icon: Footprints, label: 'Retirada no local' }, { id: 'local', icon: Utensils, label: 'Consumo no local' }].map((t) => (
+                  <button key={t.id} onClick={() => applyMode && applyMode(t.id)} className="flex flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2.5 text-[9px] leading-tight text-center font-semibold transition-all duration-200 border" style={deliveryType === t.id ? { borderColor: '#6b3a1f', background: '#6b3a1f', color: '#fff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' } : { borderColor: '#f0f0f0', background: '#f9f9f9', color: '#888' }}>
                     <t.icon size={16} />
                     <span>{t.label}</span>
                   </button>
@@ -1551,7 +1564,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
           </div>
 
           {(() => {
-            const minOk = deliveryType !== 'entrega' || !restaurant.minOrder || cart.subtotal >= restaurant.minOrder;
+            const minOk = !!deliveryType && (deliveryType !== 'entrega' || !restaurant.minOrder || cart.subtotal >= restaurant.minOrder);
             return <button onClick={finish} disabled={!minOk || submitting} className="w-full rounded-xl py-3.5 font-bold text-white text-sm mt-5 transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: minOk ? '#6b3a1f' : '#9ca3af' }}>{submitting ? 'Enviando…' : `Finalizar • ${fmtPg(total)}`}</button>;
           })()}
           <button onClick={onClose} className="w-full text-center text-[11px] mt-3 py-1 text-gray-400 hover:text-gray-600 transition-colors">Voltar</button>
