@@ -39,6 +39,8 @@ type Stop = {
   entregueEm: string | null;
   coords: Coords | null;
   source: 'pino' | 'cache' | 'nenhum';
+  /** coordenada é o endereço/número exato (false = aproximada pela rua/bairro) */
+  exact: boolean;
 };
 
 async function loadZones(): Promise<AddressZone[]> {
@@ -91,11 +93,12 @@ export async function GET(req: Request) {
     const pin = coordsFromNote(o.note);
     let coords: Coords | null = pin;
     let source: Stop['source'] = pin ? 'pino' : 'nenhum';
+    let exact = !!pin;
     if (!coords && (o.addressText || '').trim() && !/RETIRADA|CONSUMO NO LOCAL|BALC(?:Ã|A)O/i.test(o.addressText || '')) {
       // só lê o cache; a busca no Nominatim fica na ação 'geocode'
       try {
         const hit = await cachedAddress(o.addressText || '');
-        if (hit) { coords = hit.coords; source = 'cache'; }
+        if (hit) { coords = hit.coords; source = 'cache'; exact = hit.exact; }
       } catch { /* segue sem ponto */ }
     }
     if (!coords) semPonto.push(o.id);
@@ -115,6 +118,7 @@ export async function GET(req: Request) {
       entregueEm: null,
       coords,
       source,
+      exact,
     });
   }
 

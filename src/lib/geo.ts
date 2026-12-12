@@ -12,13 +12,17 @@ export type GeoHit = { coords: Coords; exact: boolean };
 
 const CACHE_KEY = 'geoCache';
 const CACHE_MAX = 1200;
+// versão do cache: endereço "não encontrado" gravado por uma busca antiga (sem
+// o recurso de cair para o bairro) é ignorado e consultado de novo
+const CACHE_VERSION = 2;
+const NEGATIVE_TTL = 24 * 60 * 60 * 1000;
 const USER_AGENT = 'RincaoLanches/1.0 (cardapio; rota de entrega)';
 // Centro de Sant'Ana do Livramento, usado só para aproximar a busca.
 const VIEWBOX = '-55.65,-30.77,-55.41,-31.01';
 
 // Guarda o ponto achado ou só o "não achei" (sem coords), sempre com a data
 // para o cache antigo ser descartado quando encher.
-type CacheEntry = { coords?: Coords; exact?: boolean; at: number };
+type CacheEntry = { coords?: Coords; exact?: boolean; at: number; v?: number };
 type CacheMap = Record<string, CacheEntry>;
 
 let lastCall = 0;
@@ -68,18 +72,44 @@ async function writeCache(cache: CacheMap) {
   cacheMemo = { at: Date.now(), data: cache };
 }
 
+// rua sem número/no final (o parser às vezes deixa o número colado no nome:
+// "Clementino fernandes de castro 165") — número não existe no mapa
+const streetName = (s: string) => String(s || '').replace(/\s+\d{1,6}[A-Za-z]?$/, '').trim();
+
 function buildQueries(p: ParsedAddress, full: string): string[] {
   const list: string[] = [];
   const push = (q: string) => {
     const v = String(q || '').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
     if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v);
   };
-  if (p.street && p.number && p.city) push(`${p.street}, ${p.number}, ${p.city}`);
-  push(full);
-  if (p.street && p.city) push(`${p.street}, ${p.city}`);
-  if (p.street && p.district && p.city) push(`${p.street}, ${p.district}, ${p.city}`);
-  if (p.street) push(p.street);
-  return list.slice(0, 4);
+  const rua = streetName(p.street);
+  if (!p.street) {
+    push(full);
+  } else {
+    if (p.number && p.city) push(`${rua}, ${p.number}, ${p.city}`);
+    if (p.city) push(`${rua}, ${p.city}`);
+    if (p.district && p.city) push(`${rua}, ${p.district}, ${p.city}`);
+    if (!p.city) push(rua);
+  }
+  return list.slice(0, 3);
+}
+
+// distância de edição curta, só para aceitar erro de digitação no nome da rua
+// ("Artur"/"Arthur", "Dorneles"/"Dornelles", "Miquel"/"Miguel")
+function dist1(a: string, b: string) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  const [s, t] = a.length <= b.length ? [a, b] : [b, a];
+  let i = 0;
+  let j = 0;
+  let erros = 0;
+  while (i < s.length && j < t.length) {
+    if (s[i] === t[j]) { i += 1; j += 1; continue; }
+    erros += 1;
+    if (erros > 1) return false;
+    if (s.length === t.length) { i += 1; j += 1; } else { j += 1; }
+  }
+  return true;
 }
 
 function streetScore(road: string, street: string) {
@@ -92,7 +122,14 @@ function streetScore(road: string, street: string) {
   const tb = new Set(b.split(' ').filter((w) => w.length > 2));
   if (!tb.size) return 0;
   let hit = 0;
-  tb.forEach((t) => { if (ta.has(t)) hit += 1; });
+  tb.forEach((t) => {
+    for (const x of ta) {
+      if (t === x || (t.length >= 4 && x.length >= 4 && (t.includes(x) || x.includes(t) || dist1(t, x)))) {
+        hit += 1;
+        break;
+      }
+    }
+  });
   return Math.round((hit / tb.size) * 70);
 }
 
@@ -134,6 +171,92 @@ async function searchNominatim(query: string): Promise<any[]> {
   return Array.isArray(data) ? data : [];
 }
 
+// O Nominatim (OpenStreetMap) não tem boa parte das ruas de Livramento — a rua
+// existe, mas não está mapeada, e a parada fica sem ponto. O geocodificador da
+// Esri (ArcGIS World) acha essas ruas e números sem chave, então ele é tentado
+// primeiro; o Nominatim continua como reserva e o bairro como último recurso.
+const ARCGIS_URL = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+
+async function searchArcGIS(query: string): Promise<any[]> {
+  const params = new URLSearchParams({
+    f: 'json',
+    singleLine: query,
+    maxLocations: '5',
+    outFields: 'Match_addr,Addr_type,Score',
+    countryCode: 'BRA',
+    location: '-30.88,-55.50',
+    distance: '20000',
+  });
+  const res = await fetch(`${ARCGIS_URL}?${params.toString()}`, { signal: AbortSignal.timeout(7000) });
+  if (!res.ok) throw new Error(`arcgis ${res.status}`);
+  const data = await res.json();
+  return Array.isArray(data?.candidates) ? data.candidates : [];
+}
+
+function pickArcGIS(list: any[], p: ParsedAddress): GeoHit | null {
+  let best: { hit: GeoHit; score: number } | null = null;
+  const numero = String(p.number || '').replace(/\D/g, '');
+  for (const item of list) {
+    const addr = String(item?.address || '');
+    if (!addr) continue;
+    const sim = streetScore(addr, streetName(p.street));
+    if (sim < 40) continue;
+    let score = Math.min(100, Number(item.score) || 0);
+    if (score < 88) continue;
+    // confere o número na primeira parte do endereço (rua + número); o CEP e o
+    // bairro vêm depois da vírgula e não valem como número da casa
+    const linha = addr.split(',')[0] || '';
+    const temNumero = !!numero && new RegExp(`\\b${numero}\\b`).test(linha);
+    const outroNumero = !!numero && !temNumero && /\b\d{1,6}\b/.test(linha);
+    if (outroNumero) continue; // rua certa, casa errada
+    // rua sem número no mapa ainda serve como ponto aproximado
+    if (!temNumero) score -= 6;
+    score += sim / 10;
+    const lat = Number(item?.location?.y);
+    const lng = Number(item?.location?.x);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const hit: GeoHit = { coords: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }, exact: temNumero };
+    if (!best || score > best.score) best = { hit, score };
+  }
+  return best?.hit || null;
+}
+
+async function geocodeArcGIS(p: ParsedAddress): Promise<GeoHit | null> {
+  const rua = streetName(p.street);
+  if (!rua) return null;
+  const cidade = p.city || "Sant'Ana do Livramento";
+  const base = p.number ? `${rua} ${p.number}` : rua;
+  // o bairro ajuda, mas quando vem errado/escrito diferente a busca sem bairro
+  // ainda acha a rua; tenta as duas formas
+  const queries = [
+    p.district ? `${base}, ${p.district}, ${cidade}, RS` : '',
+    `${base}, ${cidade}, RS`,
+  ].filter(Boolean);
+  for (const q of queries) {
+    try {
+      const hit = pickArcGIS(await searchArcGIS(q), p);
+      if (hit) return hit;
+    } catch { /* tenta a próxima forma */ }
+  }
+  return null;
+}
+
+// Resultado de bairro/cidade: não é o endereço exato, mas serve para o mapa
+// mostrar a parada e calcular a ordem. O Nominatim costuma ter o contorno do
+// bairro mesmo quando a rua não está mapeada.
+async function searchPlace(query: string): Promise<GeoHit | null> {
+  try {
+    const list = await searchNominatim(query);
+    for (const item of list) {
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      return { coords: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }, exact: false };
+    }
+  } catch { /* segue sem ponto */ }
+  return null;
+}
+
 // Só lê o cache, sem chamar o Nominatim. Usado ao abrir a aba Rota, que não
 // pode esperar uma consulta por parada.
 export async function cachedAddress(text: string): Promise<GeoHit | null> {
@@ -152,30 +275,46 @@ export async function geocodeAddress(text: string, zones?: AddressZone[]): Promi
   if (!full) return null;
   const key = dig(full).slice(0, 180);
   const cache = await readCache();
-  if (key in cache) {
-    const hit = cache[key];
-    return hit?.coords ? { coords: hit.coords, exact: !!hit.exact } : null;
+  const salvo = key in cache ? cache[key] : null;
+  if (salvo?.coords) return { coords: salvo.coords, exact: !!salvo.exact };
+  // "não achei" antigo (de antes do fallback de bairro) é ignorado; o recente
+  // só vale por 24 h, porque o mapa da cidade ganha ruas novas aos poucos
+  if (salvo && !salvo.coords && salvo.v === CACHE_VERSION && Date.now() - salvo.at < NEGATIVE_TTL) {
+    return null;
   }
 
   const parsed = parseAddress(full, zones);
   let best: GeoHit | null = null;
-  for (const q of buildQueries(parsed, full)) {
-    let list: any[] = [];
-    try {
-      list = await searchNominatim(q);
-    } catch {
-      list = [];
-    }
-    const hit = pickBest(list, parsed);
-    if (hit) {
-      best = hit;
-      if (hit.exact) break;
+
+  // 1) Esri: melhor cobertura das ruas da cidade
+  best = await geocodeArcGIS(parsed);
+
+  // 2) OpenStreetMap/Nominatim
+  if (!best) {
+    for (const q of buildQueries(parsed, full)) {
+      let list: any[] = [];
+      try {
+        list = await searchNominatim(q);
+      } catch {
+        list = [];
+      }
+      const hit = pickBest(list, parsed);
+      if (hit) {
+        best = hit;
+        if (hit.exact) break;
+      }
     }
   }
 
+  // rua não mapeada: usa o centro do bairro (ponto aproximado, não exato)
+  if (!best && parsed.district) {
+    const cidade = parsed.city || "Sant'Ana do Livramento";
+    best = await searchPlace(`${parsed.district}, ${cidade}`);
+  }
+
   cache[key] = best
-    ? { coords: best.coords, exact: best.exact, at: Date.now() }
-    : { at: Date.now() };
+    ? { coords: best.coords, exact: best.exact, at: Date.now(), v: CACHE_VERSION }
+    : { at: Date.now(), v: CACHE_VERSION };
   try { await writeCache(cache); } catch { /* cache é só otimização */ }
   return best;
 }

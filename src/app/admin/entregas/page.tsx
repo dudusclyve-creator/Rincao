@@ -382,7 +382,7 @@ export default function Entregas() {
         });
         const data = await res.json().catch(() => null);
         if (data?.coords) {
-          setRouteStops((cur) => cur.map((x: any) => (x.orderId === s.orderId ? { ...x, coords: data.coords, source: 'cache' } : x)));
+          setRouteStops((cur) => cur.map((x: any) => (x.orderId === s.orderId ? { ...x, coords: data.coords, source: 'cache', exact: !!data.exact } : x)));
         }
       }
       await loadRoute(routeDriver);
@@ -712,7 +712,11 @@ export default function Entregas() {
                                 style={s.coords
                                   ? { background: 'rgba(34,197,94,0.12)', color: '#4ade80' }
                                   : { background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
-                                {s.source === 'pino' ? 'ponto do cliente' : s.coords ? 'ponto aproximado' : 'sem ponto'}
+                                {s.source === 'pino'
+                                  ? 'ponto do cliente'
+                                  : s.exact
+                                    ? 'endereço exato'
+                                    : s.coords ? 'ponto aproximado' : 'sem ponto'}
                               </span>
                               {s.entregueEm && (
                                 <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: 'rgba(34,197,94,0.18)', color: '#86efac' }}>
