@@ -30,6 +30,9 @@ type Stop = {
   city: string;
   note: string;
   status: string;
+  /** entregador já atribuído ao pedido (null = ainda sem motoboy) */
+  driverId: string | null;
+  driverName: string | null;
   /** hora em que saiu para entrega (ISO) — usada para mostrar o tempo */
   saiuEm: string | null;
   /** hora em que o entregador marcou como entregue (ISO) — não conclui o pedido */
@@ -54,24 +57,31 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const driverId = String(url.searchParams.get('driverId') || '');
   const date = String(url.searchParams.get('date') || DAY());
+  // Rota do dia: pedido de entrega antigo e esquecido em aberto (o operador não
+  // concluiu) não pode voltar a aparecer para sempre. 36 h cobre a madrugada e
+  // a virada do dia sem trazer pedido de dias atrás.
+  const cutoff = new Date(Date.now() - 36 * 60 * 60 * 1000);
 
-  const [orders, zones, origin, saved] = await Promise.all([
+  const [orders, zones, origin, saved, restaurant] = await Promise.all([
     prisma.order.findMany({
       where: {
         type: 'entrega',
         status: { notIn: ['concluido', 'cancelado'] },
+        createdAt: { gte: cutoff },
         ...(driverId ? { driverId } : {}),
       },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, number: true, customerName: true, customerPhone: true,
         addressText: true, note: true, driverId: true, status: true, updatedAt: true,
+        driver: { select: { name: true } },
       },
     }),
     loadZones(),
     // não busca no mapa ao abrir: a origem é resolvida uma vez pela ação 'store'
     getStoreCoords(),
     prisma.setting.findUnique({ where: { key: `rota:${driverId || 'todos'}:${date}` } }),
+    prisma.restaurant.findUnique({ where: { id: 'single' }, select: { name: true, address: true } }).catch(() => null),
   ]);
 
   const stops: Stop[] = [];
@@ -99,6 +109,8 @@ export async function GET(req: Request) {
       city: p.city,
       note: o.note || '',
       status: o.status,
+      driverId: o.driverId || null,
+      driverName: o.driver?.name || null,
       saiuEm: o.status === 'entrega' ? o.updatedAt.toISOString() : null,
       entregueEm: null,
       coords,
@@ -141,6 +153,8 @@ export async function GET(req: Request) {
     date,
     driverId: driverId || '',
     origin,
+    originLabel: restaurant?.name || 'Loja',
+    originAddress: restaurant?.address || '',
     saved: savedIds.length > 0,
     stops: ordered,
     semPonto,

@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Navigation, Phone, Check, RefreshCw, X, LogOut, Route as RouteIcon,
-  CircleCheck, MessageCircle, Clock
+  CircleCheck, MessageCircle, Clock, Wallet, Timer, History
 } from 'lucide-react';
 import RouteMap from '@/components/RouteMap';
-import { mapsStopsLink, mapsDirectionsLink, openWhatsApp, showToast } from '@/lib/utils';
+import { BRL, mapsStopsLink, mapsDirectionsLink, openWhatsApp, showToast } from '@/lib/utils';
 
 // Tela do entregador no celular: as paradas do dia na ordem salva, com mapa,
 // telefone do cliente e o botão de concluir. Fica fora de /admin para não
@@ -22,11 +22,23 @@ export default function EntregadorPage() {
   const [busyId, setBusyId] = useState('');
   // última entrega concluída: mostra quanto tempo levou desde a saída
   const [lastDelivery, setLastDelivery] = useState<{ number: number; customerName: string; minutes: number | null } | null>(null);
+  // entregas do dia e dos últimos dias (quantas e quanto somou em corridas)
+  const [history, setHistory] = useState<any>(null);
   // relógio da tela: atualiza o "saiu há X min" sem recarregar a rota
   const [, setTick] = useState(0);
 
   const minsSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   const fmtDur = (m: number) => m < 1 ? 'menos de 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+  const loadHistory = useCallback(async (id: string) => {
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/entregador/history?driverId=${encodeURIComponent(id)}`);
+      const data = await res.json().catch(() => null);
+      if (data?.hoje) setHistory(data);
+    } catch { /* segue sem histórico */ }
+  }, []);
 
   const load = useCallback(async (id: string) => {
     if (!id) return;
@@ -42,7 +54,8 @@ export default function EntregadorPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+    loadHistory(id);
+  }, [loadHistory]);
 
   // quem está logado e qual é o cadastro de entregador dele
   useEffect(() => {
@@ -68,11 +81,14 @@ export default function EntregadorPage() {
     if (driverId) load(driverId);
   }, [driverId, load]);
 
-  // pedido novo pode cair a qualquer hora: atualiza sozinho
+  // pedido novo pode cair a qualquer hora: atualiza sozinho. Pedido concluído
+  // pelo operador também sai da lista sem precisar recarregar a tela.
   useEffect(() => {
     if (!driverId) return;
-    const t = setInterval(() => { load(driverId); }, 20000);
-    return () => clearInterval(t);
+    const t = setInterval(() => { load(driverId); }, 10000);
+    const onFocus = () => { load(driverId); };
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
   }, [driverId, load]);
 
   useEffect(() => {
@@ -274,6 +290,67 @@ export default function EntregadorPage() {
                   ))}
                 </div>
               </>
+            )}
+
+            {history?.hoje && (
+              <div className="mt-4">
+                <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-[11px] font-bold flex items-center gap-1.5">
+                      <Wallet size={12} className="text-amber-400" /> Hoje · {history.hoje.entregas} entrega(s)
+                    </p>
+                    {history.hoje.minutos > 0 && (
+                      <span className="text-[9px] font-bold text-gray-500 inline-flex items-center gap-1">
+                        <Timer size={10} /> média {fmtDur(history.hoje.minutos)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.18)' }}>
+                      <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: '#4ade80' }}>Corridas</p>
+                      <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.corridas)}</p>
+                    </div>
+                    <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Pedidos</p>
+                      <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.pedidos)}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {Array.isArray(history.ultimas) && history.ultimas.length > 0 && (
+                  <div className="mt-2 rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                      <History size={11} /> Entregues hoje
+                    </p>
+                    {history.ultimas.map((e: any) => (
+                      <div key={e.orderId} className="px-3 py-2 flex items-center gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-bold text-white truncate">#{e.number} · {e.customerName}</p>
+                          <p className="text-[9px] text-gray-500">
+                            {fmtHora(e.entregueEm)}
+                            {typeof e.minutos === 'number' ? ` · levou ${fmtDur(e.minutos)}` : ''}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-black shrink-0" style={{ color: '#4ade80' }}>{BRL(e.taxa)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {Array.isArray(history.dias) && history.dias.filter((d: any) => d.date !== history.hoje.date).length > 0 && (
+                  <div className="mt-2 rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Últimos dias</p>
+                    {history.dias.filter((d: any) => d.date !== history.hoje.date).map((d: any) => (
+                      <div key={d.date} className="px-3 py-2 flex items-center justify-between gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span className="text-[10px] text-gray-400">
+                          {d.date.split('-').reverse().join('/')} · {d.entregas} entrega(s)
+                        </span>
+                        <span className="text-[10px] font-bold text-gray-300 shrink-0">{BRL(d.corridas)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             <button onClick={sair} className="mt-6 mx-auto flex items-center gap-1.5 text-[11px] font-bold text-gray-500">

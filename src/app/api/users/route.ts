@@ -1,11 +1,23 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSession } from '@/lib/auth';
+import { nickOf, slugNick, emailForNick } from '@/lib/nick';
 import bcrypt from 'bcryptjs';
 
 export const dynamic = 'force-dynamic';
 
 const CAMPOS = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
+
+// O nick (login) é a parte antes do @ do cadastro. A tela mostra/edita o nick;
+// o e-mail de verdade nunca é usado para entrar.
+const comNick = (u: any) => ({ ...u, nick: nickOf(u) });
+
+async function nickEmUso(nick: string, exceptId?: string) {
+  const alvo = slugNick(nick);
+  if (!alvo) return false;
+  const users = await prisma.user.findMany({ select: { id: true, name: true, email: true } });
+  return users.some((u) => u.id !== exceptId && (nickOf(u) === alvo || slugNick(u.name || '') === alvo));
+}
 
 // Entregador da equipe tambem tem que existir na lista de entregadores usada no
 // despacho do pedido (/api/drivers). Sem isso, cadastrar o motoboy em "Equipe"
@@ -30,7 +42,10 @@ async function syncDriverFromUser(user: { name: string; role: string; active: bo
   } catch {}
 }
 
-export async function GET() { return NextResponse.json(await prisma.user.findMany({ select: CAMPOS })); }
+export async function GET() {
+  const users = await prisma.user.findMany({ select: CAMPOS });
+  return NextResponse.json(users.map(comNick));
+}
 
 export async function POST(req: Request) {
   const b = await req.json();
@@ -43,9 +58,14 @@ export async function POST(req: Request) {
       if (!nome) return NextResponse.json({ error: 'Informe o nome' }, { status: 400 });
       data.name = nome;
     }
-    if (b.email !== undefined) {
+    if (b.nick !== undefined) {
+      const nick = slugNick(b.nick);
+      if (!nick) return NextResponse.json({ error: 'Informe o nick (sem espaços nem símbolos)' }, { status: 400 });
+      if (await nickEmUso(nick, b.id)) return NextResponse.json({ error: 'Já existe outro membro com esse nick' }, { status: 400 });
+      data.email = emailForNick(nick);
+    } else if (b.email !== undefined) {
       const email = String(b.email).trim().toLowerCase();
-      if (!email) return NextResponse.json({ error: 'Informe o e-mail' }, { status: 400 });
+      if (!email) return NextResponse.json({ error: 'Informe o nick' }, { status: 400 });
       data.email = email;
     }
     if (b.role !== undefined) data.role = String(b.role);
@@ -61,29 +81,30 @@ export async function POST(req: Request) {
       const antes = await prisma.user.findUnique({ where: { id: b.id }, select: { name: true, role: true, active: true } }).catch(() => null);
       const user = await prisma.user.update({ where: { id: b.id }, data, select: CAMPOS });
       await syncDriverFromUser(user, antes?.role === 'entregador', antes?.name);
-      return NextResponse.json(user);
+      return NextResponse.json(comNick(user));
     } catch (e: any) {
-      if (e?.code === 'P2002') return NextResponse.json({ error: 'Ja existe outro membro com esse e-mail' }, { status: 400 });
-      return NextResponse.json({ error: 'Nao foi possivel salvar o membro' }, { status: 400 });
+      if (e?.code === 'P2002') return NextResponse.json({ error: 'Já existe outro membro com esse nick' }, { status: 400 });
+      return NextResponse.json({ error: 'Não foi possível salvar o membro' }, { status: 400 });
     }
   }
 
   // criar novo membro
   const nome = String(b.name || '').trim();
-  const email = String(b.email || '').trim().toLowerCase();
+  const nick = slugNick(b.nick ?? b.email ?? '');
   const senha = String(b.password || '');
-  if (!nome || !email || !senha) return NextResponse.json({ error: 'Preencha nome, e-mail e senha' }, { status: 400 });
+  if (!nome || !nick || !senha) return NextResponse.json({ error: 'Preencha nome, nick e senha' }, { status: 400 });
   if (senha.length < 4) return NextResponse.json({ error: 'A senha precisa ter pelo menos 4 caracteres' }, { status: 400 });
+  if (await nickEmUso(nick)) return NextResponse.json({ error: 'Já existe um membro com esse nick' }, { status: 400 });
   try {
     const user = await prisma.user.create({
-      data: { name: nome, email, passwordHash: await bcrypt.hash(senha, 10), role: b.role || 'caixa' },
+      data: { name: nome, email: emailForNick(nick), passwordHash: await bcrypt.hash(senha, 10), role: b.role || 'caixa' },
       select: CAMPOS,
     });
     await syncDriverFromUser(user, false, undefined);
-    return NextResponse.json(user);
+    return NextResponse.json(comNick(user));
   } catch (e: any) {
-    if (e?.code === 'P2002') return NextResponse.json({ error: 'Ja existe um membro com esse e-mail' }, { status: 400 });
-    return NextResponse.json({ error: 'Nao foi possivel criar o membro' }, { status: 400 });
+    if (e?.code === 'P2002') return NextResponse.json({ error: 'Já existe um membro com esse nick' }, { status: 400 });
+    return NextResponse.json({ error: 'Não foi possível criar o membro' }, { status: 400 });
   }
 }
 

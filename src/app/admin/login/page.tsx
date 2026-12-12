@@ -2,7 +2,7 @@
 import { useState } from 'react';
 
 export default function Login() {
-  const [email, setEmail] = useState('');
+  const [nick, setNick] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -15,10 +15,10 @@ export default function Login() {
       const r = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ nick, password }),
       }).then((x) => x.json());
       if (r.ok) location.href = '/admin';
-      else setErr(r.error || 'Credenciais inválidas');
+      else setErr(r.error || 'Nick ou senha inválidos');
     } catch { setErr('Erro de conexão'); }
     setLoading(false);
   };
@@ -39,16 +39,21 @@ export default function Login() {
 
           <div className="space-y-3">
             <div>
-              <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">E-mail</label>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Nick</label>
               <input
                 className="input w-full"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="seu@email.com"
-                type="email"
+                value={nick}
+                onChange={(e) => setNick(e.target.value)}
+                placeholder="seu nick"
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+                spellCheck={false}
                 required
                 autoFocus
               />
+              <p className="text-[9px] text-gray-600 mt-1">Entre com o nick cadastrado na equipe — não precisa de e-mail.</p>
             </div>
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Senha</label>

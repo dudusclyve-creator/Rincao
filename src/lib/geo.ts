@@ -193,14 +193,21 @@ export async function getStoreCoords(): Promise<Coords | null> {
   return null;
 }
 
+// Ponto real da loja (Rincão Lanches, Av. Dom Pedro II, 1694). O Nominatim
+// acha essa avenida em vários trechos e escolhe o errado, por isso a Setting
+// storeCoords manda; este ponto é o último recurso se a Setting for apagada.
+const STORE_POINT: Coords = { lat: -30.873403, lng: -55.505774 };
+
 export async function findStoreCoords(): Promise<Coords | null> {
   const cached = await getStoreCoords();
   if (cached) return cached;
   const restaurant = await prisma.restaurant.findUnique({ where: { id: 'single' }, select: { address: true } });
   const address = String(restaurant?.address || '').trim();
-  if (!address) return null;
+  if (!address) return STORE_POINT;
   const hit = await geocodeAddress(address);
-  if (!hit) return null;
+  // resultado muito longe do ponto conhecido = a busca pegou outro trecho da
+  // avenida; a rota precisa sair do lugar certo
+  if (!hit || distanceKm(hit.coords, STORE_POINT) > 2) return STORE_POINT;
   const value = `${hit.coords.lat},${hit.coords.lng}`;
   await prisma.setting.upsert({
     where: { key: 'storeCoords' },

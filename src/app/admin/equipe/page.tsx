@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Users, Plus, UserCheck, UserX, X, Check, Pencil, Mail, KeyRound, Trash2 } from 'lucide-react';
+import { Users, Plus, UserCheck, UserX, X, Check, Pencil, AtSign, KeyRound, Trash2 } from 'lucide-react';
 import { showToast } from '@/lib/utils';
 import { PageLoading } from '@/components/PageLoading';
 
@@ -12,7 +12,7 @@ const ROLES: Record<string, { label: string; color: string; bg: string; desc: st
   entregador: { label: 'Entregador', color: '#a855f7', bg: 'rgba(168,85,247,0.08)', desc: 'Apenas entregas' },
 };
 
-const VAZIO = { name: '', email: '', password: '', role: 'caixa' };
+const VAZIO = { name: '', nick: '', password: '', role: 'caixa' };
 
 export default function Equipe() {
   const [list, setList] = useState<any[]>([]);
@@ -48,7 +48,7 @@ export default function Equipe() {
 
   const abrirEdicao = (u: any) => {
     setEditing(u);
-    setF({ name: u.name || '', email: u.email || '', password: '', role: u.role || 'caixa' });
+    setF({ name: u.name || '', nick: u.nick || String(u.email || '').split('@')[0] || '', password: '', role: u.role || 'caixa' });
     setErr('');
     setShowForm(true);
   };
@@ -56,15 +56,16 @@ export default function Equipe() {
   const salvar = async () => {
     if (saving) return;
     setErr('');
-    if (!f.name.trim() || !f.email.trim()) { setErr('Preencha nome e e-mail'); return; }
+    if (!f.name.trim() || !f.nick.trim()) { setErr('Preencha nome e nick'); return; }
+    if (!/^[a-zA-Z0-9._-]+$/.test(f.nick.trim())) { setErr('O nick não pode ter espaços, acentos nem símbolos'); return; }
     if (!editing && !f.password) { setErr('Escolha uma senha para o novo membro'); return; }
     setSaving(true);
     try {
-      const body: any = { name: f.name, email: f.email, role: f.role, password: f.password || undefined };
+      const body: any = { name: f.name, nick: f.nick.trim().toLowerCase(), role: f.role, password: f.password || undefined };
       if (editing) body.id = editing.id;
       const r = await fetch('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(data.error || 'Nao foi possivel salvar'); return; }
+      if (!r.ok) { setErr(data.error || 'Não foi possível salvar'); return; }
       fechar();
       await load();
     } finally {
@@ -123,11 +124,11 @@ export default function Equipe() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
               <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Nome</label>
-              <input className="input w-full" placeholder="Nome completo" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+              <input className="input w-full" placeholder="Nome que aparece na equipe" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             </div>
             <div>
-              <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">E-mail</label>
-              <input className="input w-full" placeholder="email@rincao.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+              <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Nick (login)</label>
+              <input className="input w-full" placeholder="ex.: ender" value={f.nick} onChange={(e) => setF({ ...f, nick: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             </div>
             <div>
               <label className="text-[9px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">
@@ -142,6 +143,9 @@ export default function Equipe() {
               </select>
             </div>
           </div>
+          <p className="flex items-center gap-1.5 text-[10px] text-gray-500">
+            <AtSign size={11} /> O nick é o login do membro — é só ele que o membro digita para entrar, sem e-mail.
+          </p>
           {editing && (
             <p className="flex items-center gap-1.5 text-[10px] text-gray-500">
               <KeyRound size={11} /> A senha fica guardada com hash (bcrypt) — nem nós conseguimos ver a atual.
@@ -183,7 +187,7 @@ export default function Equipe() {
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="flex items-center gap-1 text-[10px] text-gray-500">
-                      <Mail size={10} /> {u.email || 'sem e-mail'}
+                      <AtSign size={10} /> {u.nick || String(u.email || '').split('@')[0] || 'sem nick'}
                     </span>
                     <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold" style={{ background: role.bg, color: role.color }}>{role.label}</span>
                   </div>

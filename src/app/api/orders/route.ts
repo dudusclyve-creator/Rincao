@@ -793,7 +793,7 @@ export async function PATCH(req: Request) {
     // atualização como aproximação
     const saiu = row?.value ? new Date(row.value) : prev.updatedAt;
     const ms = Date.now() - saiu.getTime();
-    if (Number.isFinite(ms) && ms >= 0) deliveryMinutes = Math.round(ms / 60000);
+    if (Number.isFinite(ms) && ms >= 0 && ms <= 12 * 60 * 60 * 1000) deliveryMinutes = Math.round(ms / 60000);
     await prisma.setting.deleteMany({ where: { key: saiuKey } }).catch(() => {});
   }
   // Entregador marcou a entrega: o pedido NÃO vira concluído, porque o
@@ -803,7 +803,7 @@ export async function PATCH(req: Request) {
     const row = await prisma.setting.findUnique({ where: { key: saiuKey } }).catch(() => null);
     const saiu = row?.value ? new Date(row.value) : prev.updatedAt;
     const ms = Date.now() - saiu.getTime();
-    if (Number.isFinite(ms) && ms >= 0) deliveryMinutes = Math.round(ms / 60000);
+    if (Number.isFinite(ms) && ms >= 0 && ms <= 12 * 60 * 60 * 1000) deliveryMinutes = Math.round(ms / 60000);
     const value = new Date().toISOString();
     await prisma.setting.upsert({
       where: { key: `entregue:${b.id}` },

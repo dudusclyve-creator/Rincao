@@ -30,6 +30,15 @@ const STATUS_MAP: Record<string, { label: string; color: string; bg: string }> =
   offline: { label: 'Offline', color: '#6b7280', bg: 'rgba(107,114,128,0.12)' },
 };
 
+// Situação do pedido na hora de planejar a rota (antes de sair para entrega).
+const ORDER_STATUS: Record<string, { label: string; color: string; bg: string }> = {
+  novo: { label: 'Novo', color: '#f87171', bg: 'rgba(239,68,68,0.12)' },
+  confirmado: { label: 'Confirmado', color: '#fbbf24', bg: 'rgba(245,158,11,0.12)' },
+  preparo: { label: 'Em preparo', color: '#c084fc', bg: 'rgba(192,132,252,0.12)' },
+  pronto: { label: 'Pronto', color: '#4ade80', bg: 'rgba(34,197,94,0.12)' },
+  entrega: { label: 'Saiu', color: '#60a5fa', bg: 'rgba(59,130,246,0.12)' },
+};
+
 const PAYMENT_INFO: Record<string, { label: string; icon: any; color: string; carries: string }> = {
   pix: { label: 'PIX', icon: Smartphone, color: '#22c55e', carries: 'App PIX' },
   dinheiro: { label: 'Dinheiro', icon: Banknote, color: '#f59e0b', carries: 'Dinheiro' },
@@ -171,7 +180,12 @@ export default function Entregas() {
 
   useEffect(() => { load(); const t = setInterval(() => { if (!draggingRef.current) load(); }, 8000); return () => clearInterval(t); }, [load]);
 
-  const delivery = orders.filter((o: any) => o.type === 'entrega' && !['concluido', 'cancelado'].includes(o.status));
+  // 36 h: pedido de entrega esquecido em aberto (operador não concluiu) para de
+  // poluir a tela de entregas, igual à rota do dia.
+  const entregaCutoff = Date.now() - 36 * 60 * 60 * 1000;
+  const delivery = orders.filter((o: any) => o.type === 'entrega'
+    && !['concluido', 'cancelado'].includes(o.status)
+    && new Date(o.createdAt).getTime() >= entregaCutoff);
   const reportOrders = orders.filter((o: any) => o.type === 'entrega' && o.driverId);
 
   const addDriver = async () => {
@@ -269,12 +283,15 @@ export default function Entregas() {
       const res = await fetch(`/api/delivery-route${driverId ? `?driverId=${encodeURIComponent(driverId)}` : ''}`);
       const data = await res.json().catch(() => null);
       if (Array.isArray(data?.stops)) {
-        setRouteStops(data.stops);
+        // cinto e suspensório: mesmo que a resposta venha com algum pedido que
+        // acabou de ser concluído, ele não entra no mapa/lista da rota
+        const ativos = data.stops.filter((s: any) => !['concluido', 'cancelado'].includes(s.status));
+        setRouteStops(ativos);
         setRouteOrigin(data.origin || null);
         setRouteSaved(!!data.saved);
         setRouteDate(data.date || '');
         // a origem (endereço da loja) é buscada uma vez e fica gravada
-        if (!data.origin && data.stops.length > 0) {
+        if (!data.origin && ativos.length > 0) {
           fetch('/api/delivery-route', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'store' }),
@@ -288,6 +305,33 @@ export default function Entregas() {
 
   useEffect(() => {
     if (tab === 'rota') loadRoute(routeDriver);
+  }, [tab, routeDriver, loadRoute]);
+
+  // Pedido concluído/cancelado não pode continuar no mapa. A lista de pedidos
+  // já é atualizada a cada 8 s; assim que um pedido termina, ele sai da rota
+  // mesmo que a aba esteja aberta. A rota também recarrega sozinha para pegar
+  // pedidos novos, mudanças de status e a ordem do dia.
+  const endedIdsKey = orders
+    .filter((o: any) => ['concluido', 'cancelado'].includes(o.status))
+    .map((o: any) => o.id)
+    .join(',');
+  useEffect(() => {
+    if (tab !== 'rota') return;
+    const ended = new Set(endedIdsKey ? endedIdsKey.split(',') : []);
+    setRouteStops((cur) => {
+      const next = cur.filter((s: any) => !ended.has(s.orderId));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [endedIdsKey, tab]);
+
+  useEffect(() => {
+    if (tab !== 'rota') return;
+    const t = setInterval(() => {
+      if (!draggingRef.current) loadRoute(routeDriver);
+    }, 15000);
+    const onFocus = () => { if (!draggingRef.current) loadRoute(routeDriver); };
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
   }, [tab, routeDriver, loadRoute]);
 
   const saveRoute = async () => {
@@ -389,15 +433,41 @@ export default function Entregas() {
     }
   };
 
+  // Planejamento: com "Todos os entregadores" o operador vê os pedidos que
+  // estão para sair e escolhe o motoboy de cada parada.
+  const assignStop = async (orderId: string, driverId: string, number: number) => {
+    setRouteBusy(orderId);
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: orderId, driverId: driverId || null }),
+      });
+      if (!res.ok) throw new Error();
+      const driver = drivers.find((d: any) => d.id === driverId);
+      setRouteStops((cur) => cur.map((s: any) => (
+        s.orderId === orderId ? { ...s, driverId: driverId || null, driverName: driver?.name || null } : s
+      )));
+      showToast(driver ? `Pedido #${number} atribuído a ${driver.name}` : `Pedido #${number} sem motoboy`, 'success');
+    } catch {
+      showToast('Não foi possível atribuir o pedido', 'error');
+    } finally {
+      setRouteBusy('');
+    }
+  };
+
   const onStopDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setRouteStops((cur) => {
-      const oldIndex = cur.findIndex((s: any) => s.orderId === active.id);
-      const newIndex = cur.findIndex((s: any) => s.orderId === over.id);
-      if (oldIndex < 0 || newIndex < 0) return cur;
-      return arrayMove(cur, oldIndex, newIndex);
-    });
+    try {
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      setRouteStops((cur) => {
+        const oldIndex = cur.findIndex((s: any) => s.orderId === active.id);
+        const newIndex = cur.findIndex((s: any) => s.orderId === over.id);
+        if (oldIndex < 0 || newIndex < 0) return cur;
+        return arrayMove(cur, oldIndex, newIndex);
+      });
+    } finally {
+      draggingRef.current = false;
+    }
   };
 
   const tabs: { id: Tab; label: string; icon: any; count: number; color: string }[] = [
@@ -407,6 +477,9 @@ export default function Entregas() {
     { id: 'bairros', label: 'Bairros', icon: LayoutGrid, count: areas.length, color: '#3b82f6' },
     { id: 'relatorio', label: 'Relatório', icon: BarChart3, count: reportOrders.length, color: '#a855f7' },
   ];
+
+  const routeSemMotoboy = routeStops.filter((s: any) => !s.driverId).length;
+  const routeSemPonto = routeStops.filter((s: any) => !s.coords).length;
 
   if (!loaded) return <PageLoading title="Entregas" hint="Carregando entregadores, bairros e pedidos" />;
 
@@ -532,7 +605,9 @@ export default function Entregas() {
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-white">Rota do dia · {routeStops.length} parada(s)</p>
                 <p className="text-[10px] text-gray-500">
-                  {routeSaved ? 'Ordem salva para hoje' : 'Sugestão pelo ponto mais próximo'} · {routeStops.filter((s: any) => !s.coords).length} sem ponto
+                  {routeDriver
+                    ? `${routeSaved ? 'Ordem salva para hoje' : 'Sugestão pelo ponto mais próximo'} · ${routeSemPonto} sem ponto`
+                    : `${routeSemMotoboy} pedido(s) sem motoboy · escolha quem leva cada um · ${routeSemPonto} sem ponto`}
                 </p>
               </div>
             </div>
@@ -597,31 +672,75 @@ export default function Entregas() {
                 </button>
               </div>
 
-              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onStopDragEnd}>
+              <DndContext sensors={sensors} collisionDetection={closestCenter}
+                onDragStart={() => { draggingRef.current = true; }}
+                onDragEnd={onStopDragEnd}
+                onDragCancel={() => { draggingRef.current = false; }}>
                 <SortableContext items={routeStops.map((s: any) => s.orderId)} strategy={verticalListSortingStrategy}>
                   <div className="space-y-1.5">
-                    {routeStops.map((s: any, idx: number) => (
-                      <SortableStopRow key={s.orderId} id={s.orderId} index={idx}>
-                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-white">
-                              #{s.number} · {s.customerName}
-                            </p>
-                            <p className="text-[10px] text-gray-400 truncate">{s.addressText || 'Sem endereço'}</p>
+                    {routeStops.map((s: any, idx: number) => {
+                      const st = ORDER_STATUS[s.status];
+                      return (
+                        <SortableStopRow key={s.orderId} id={s.orderId} index={idx}>
+                          <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-white">
+                                #{s.number} · {s.customerName}
+                              </p>
+                              <p className="text-[10px] text-gray-400 truncate">{s.addressText || 'Sem endereço'}</p>
+                              <div className="flex flex-wrap items-center gap-1 mt-1">
+                                {st && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: st.bg, color: st.color }}>
+                                    {st.label}
+                                  </span>
+                                )}
+                                {s.driverName ? (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1"
+                                    style={{ background: 'rgba(168,85,247,0.12)', color: '#c084fc' }}>
+                                    <MotorcycleIcon size={9} /> {s.driverName}
+                                  </span>
+                                ) : (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                                    style={{ background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
+                                    sem motoboy
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 shrink-0">
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                                style={s.coords
+                                  ? { background: 'rgba(34,197,94,0.12)', color: '#4ade80' }
+                                  : { background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
+                                {s.source === 'pino' ? 'ponto do cliente' : s.coords ? 'ponto aproximado' : 'sem ponto'}
+                              </span>
+                              {s.entregueEm && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: 'rgba(34,197,94,0.18)', color: '#86efac' }}>
+                                  entregue
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
-                            style={s.coords
-                              ? { background: 'rgba(34,197,94,0.12)', color: '#4ade80' }
-                              : { background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
-                            {s.source === 'pino' ? 'ponto do cliente' : s.coords ? 'ponto aproximado' : 'sem ponto'}
-                          </span>
-                        </div>
-                      </SortableStopRow>
-                    ))}
+                          {routeDriver === '' && (
+                            <div className="flex items-center gap-1.5 mt-2">
+                              <select
+                                className="input text-[11px] py-1.5 flex-1"
+                                value={s.driverId || ''}
+                                disabled={routeBusy === s.orderId}
+                                onChange={(e) => assignStop(s.orderId, e.target.value, s.number)}
+                                title="Escolha o entregador desta parada">
+                                <option value="">Sem motoboy — escolher…</option>
+                                {drivers.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                              </select>
+                            </div>
+                          )}
+                        </SortableStopRow>
+                      );
+                    })}
                   </div>
                 </SortableContext>
               </DndContext>
-              <p className="text-[9px] text-gray-600">Arraste pelo ícone à esquerda para mudar a ordem. A ordem vale só para hoje e para o entregador escolhido.</p>
+              <p className="text-[9px] text-gray-600">Arraste pelo ícone à esquerda para mudar a ordem. A ordem vale só para hoje e para o entregador escolhido. Com “Todos os entregadores”, use o seletor de cada parada para atribuir o motoboy.</p>
             </>
           )}
         </div>
