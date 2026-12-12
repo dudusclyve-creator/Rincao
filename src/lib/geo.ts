@@ -1,0 +1,239 @@
+import { prisma } from '@/lib/db';
+import { parseAddress, type AddressZone, type ParsedAddress } from '@/lib/address';
+
+// Geocodificação do endereço de entrega para o montador de rota.
+// Regras do Nominatim (gratuito): 1 chamada por segundo, identificação no
+// User-Agent e cache obrigatório. O cache fica na tabela Setting (chave
+// geoCache), então a rota do dia não repete consulta e funciona sem internet
+// para os endereços já vistos.
+
+export type Coords = { lat: number; lng: number };
+export type GeoHit = { coords: Coords; exact: boolean };
+
+const CACHE_KEY = 'geoCache';
+const CACHE_MAX = 1200;
+const USER_AGENT = 'RincaoLanches/1.0 (cardapio; rota de entrega)';
+// Centro de Sant'Ana do Livramento, usado só para aproximar a busca.
+const VIEWBOX = '-55.65,-30.77,-55.41,-31.01';
+
+// Guarda o ponto achado ou só o "não achei" (sem coords), sempre com a data
+// para o cache antigo ser descartado quando encher.
+type CacheEntry = { coords?: Coords; exact?: boolean; at: number };
+type CacheMap = Record<string, CacheEntry>;
+
+let lastCall = 0;
+
+const dig = (s: any) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function readCache(): Promise<CacheMap> {
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: CACHE_KEY } });
+    const data = row ? JSON.parse(row.value) : {};
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeCache(cache: CacheMap) {
+  const keys = Object.keys(cache);
+  if (keys.length > CACHE_MAX) {
+    keys
+      .sort((a, b) => Number((cache[b] as any)?.at || 0) - Number((cache[a] as any)?.at || 0))
+      .slice(CACHE_MAX)
+      .forEach((k) => delete cache[k]);
+  }
+  const value = JSON.stringify(cache);
+  await prisma.setting.upsert({
+    where: { key: CACHE_KEY },
+    update: { value },
+    create: { key: CACHE_KEY, value },
+  });
+}
+
+function buildQueries(p: ParsedAddress, full: string): string[] {
+  const list: string[] = [];
+  const push = (q: string) => {
+    const v = String(q || '').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+    if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v);
+  };
+  if (p.street && p.number && p.city) push(`${p.street}, ${p.number}, ${p.city}`);
+  push(full);
+  if (p.street && p.city) push(`${p.street}, ${p.city}`);
+  if (p.street && p.district && p.city) push(`${p.street}, ${p.district}, ${p.city}`);
+  if (p.street) push(p.street);
+  return list.slice(0, 4);
+}
+
+function streetScore(road: string, street: string) {
+  const a = dig(road);
+  const b = dig(street);
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+  if (a.includes(b) || b.includes(a)) return 85;
+  const ta = new Set(a.split(' ').filter((w) => w.length > 2));
+  const tb = new Set(b.split(' ').filter((w) => w.length > 2));
+  if (!tb.size) return 0;
+  let hit = 0;
+  tb.forEach((t) => { if (ta.has(t)) hit += 1; });
+  return Math.round((hit / tb.size) * 70);
+}
+
+// Escolhe o resultado com a rua certa e, quando dá, o número exato.
+function pickBest(list: any[], p: ParsedAddress): GeoHit | null {
+  let best: { hit: GeoHit; score: number } | null = null;
+  for (const item of list) {
+    const a = item?.address || {};
+    const road = a.road || a.pedestrian || a.footway || a.path || a.residential || '';
+    const sim = streetScore(road, p.street);
+    if (sim < 40) continue;
+    const lat = Number(item.lat);
+    const lng = Number(item.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const wanted = String(p.number || '').replace(/\D/g, '');
+    const found = String(a.house_number || '').replace(/\D/g, '');
+    const exact = !!wanted && !!found && wanted === found;
+    let score = sim;
+    if (exact) score += 60;
+    else if (found) score += 10;
+    const city = dig(p.city);
+    const hitCity = dig([a.city, a.town, a.village, a.municipality].filter(Boolean).join(' '));
+    if (city && hitCity.includes(city)) score += 20;
+    const hit: GeoHit = { coords: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }, exact };
+    if (!best || score > best.score) best = { hit, score };
+  }
+  return best?.hit || null;
+}
+
+async function searchNominatim(query: string): Promise<any[]> {
+  // 1 chamada por segundo no máximo, contando entre requisições do servidor.
+  const wait = Math.max(0, 1100 - (Date.now() - lastCall));
+  if (wait > 0) await sleep(wait);
+  lastCall = Date.now();
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=br,uy&viewbox=${VIEWBOX}&bounded=0&q=${encodeURIComponent(query)}`;
+  const res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT } });
+  if (!res.ok) throw new Error(`nominatim ${res.status}`);
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+// Só lê o cache, sem chamar o Nominatim. Usado ao abrir a aba Rota, que não
+// pode esperar uma consulta por parada.
+export async function cachedAddress(text: string): Promise<GeoHit | null> {
+  const full = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!full) return null;
+  const key = dig(full).slice(0, 180);
+  const cache = await readCache();
+  const hit = key in cache ? cache[key] : null;
+  return hit?.coords ? { coords: hit.coords, exact: !!hit.exact } : null;
+}
+
+// Geocodifica um texto de endereço. Usa o cache e grava o resultado (inclusive
+// o "não achei", para não repetir a consulta). Devolve null quando não achou.
+export async function geocodeAddress(text: string, zones?: AddressZone[]): Promise<GeoHit | null> {
+  const full = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!full) return null;
+  const key = dig(full).slice(0, 180);
+  const cache = await readCache();
+  if (key in cache) {
+    const hit = cache[key];
+    return hit?.coords ? { coords: hit.coords, exact: !!hit.exact } : null;
+  }
+
+  const parsed = parseAddress(full, zones);
+  let best: GeoHit | null = null;
+  for (const q of buildQueries(parsed, full)) {
+    let list: any[] = [];
+    try {
+      list = await searchNominatim(q);
+    } catch {
+      list = [];
+    }
+    const hit = pickBest(list, parsed);
+    if (hit) {
+      best = hit;
+      if (hit.exact) break;
+    }
+  }
+
+  cache[key] = best
+    ? { coords: best.coords, exact: best.exact, at: Date.now() }
+    : { at: Date.now() };
+  try { await writeCache(cache); } catch { /* cache é só otimização */ }
+  return best;
+}
+
+// Coordenada da loja (origem da rota). Fica em Setting (storeCoords) para não
+// depender de migração e para o entregador não precisar esperar a busca.
+export async function getStoreCoords(): Promise<Coords | null> {
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: 'storeCoords' } });
+    if (row?.value) {
+      const [lat, lng] = String(row.value).split(',').map(Number);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    }
+  } catch { /* sem banco agora */ }
+  return null;
+}
+
+export async function findStoreCoords(): Promise<Coords | null> {
+  const cached = await getStoreCoords();
+  if (cached) return cached;
+  const restaurant = await prisma.restaurant.findUnique({ where: { id: 'single' }, select: { address: true } });
+  const address = String(restaurant?.address || '').trim();
+  if (!address) return null;
+  const hit = await geocodeAddress(address);
+  if (!hit) return null;
+  const value = `${hit.coords.lat},${hit.coords.lng}`;
+  await prisma.setting.upsert({
+    where: { key: 'storeCoords' },
+    update: { value },
+    create: { key: 'storeCoords', value },
+  });
+  return hit.coords;
+}
+
+// Distância em km (linha reta). Serve só para sugerir a ordem das paradas.
+export function distanceKm(a: Coords, b: Coords): number {
+  const R = 6371;
+  const rad = (x: number) => (x * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+// Ordem por vizinho mais próximo, saindo da loja. Paradas sem coordenada vão
+// para o fim, na ordem em que chegaram.
+export function nearestOrder<T extends { coords: Coords | null }>(stops: T[], origin: Coords | null): T[] {
+  const pool = stops.filter((s) => s.coords);
+  const semPonto = stops.filter((s) => !s.coords);
+  const out: T[] = [];
+  let cur = origin || pool[0]?.coords || null;
+  if (!origin && pool.length) {
+    out.push(pool.shift() as T);
+    cur = out[0].coords as Coords;
+  }
+  while (pool.length) {
+    let bestIdx = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const d = cur ? distanceKm(cur, pool[i].coords as Coords) : 0;
+      if (d < bestD) { bestD = d; bestIdx = i; }
+    }
+    const next = pool.splice(bestIdx, 1)[0];
+    out.push(next);
+    cur = next.coords as Coords;
+  }
+  return [...out, ...semPonto];
+}

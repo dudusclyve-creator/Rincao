@@ -200,6 +200,9 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             )}
             {overdue && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-600 text-white">ATRASADO</span>}
             {wasOverdue && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-600/80 text-white">ATRASADO</span>}
+            {/* o entregador marcou a entrega: o pedido só sai da coluna quando o
+                operador concluir (motoboy de volta com o dinheiro) */}
+            {o.deliveredAt && <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: '#14532d', color: '#86efac' }}>ENTREGUE</span>}
           </div>
           <div className="flex flex-col items-end shrink-0">
             <span className="text-xs font-bold text-white whitespace-nowrap">{BRL(o.total)}</span>
@@ -218,6 +221,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
               {isEnded && o.endedAt && <span>→ {new Date(o.endedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
               {elapsed > 0 && <span>• {elapsed}min</span>}
               {overdue && <span className="font-bold text-red-400"><AlertTriangle size={9} className="inline-block align-[-1px]" /> atrasado</span>}
+              {o.deliveredAt && <span className="font-bold" style={{ color: '#4ade80' }}>• entregue {new Date(o.deliveredAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
               {o.status === 'concluido' && wasOverdue && <span className="font-bold text-red-400">entregue atrasado</span>}
             </p>
             {waPhone && (

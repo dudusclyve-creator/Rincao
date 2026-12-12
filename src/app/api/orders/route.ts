@@ -158,9 +158,12 @@ export async function GET(req: Request) {
     // pedido único (usado na hora de imprimir/abrir um pedido específico)
     const id = searchParams.get('id');
     if (id) {
-      const one = await prisma.order.findUnique({ where: { id }, include: { items: true, customer: true, table: true, driver: true } });
+      const [one, entregue] = await Promise.all([
+        prisma.order.findUnique({ where: { id }, include: { items: true, customer: true, table: true, driver: true } }),
+        prisma.setting.findUnique({ where: { key: `entregue:${id}` } }).catch(() => null),
+      ]);
       if (!one) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
-      return NextResponse.json({ ...one, trackUrl: trackUrl(one.id) });
+      return NextResponse.json({ ...one, deliveredAt: entregue?.value || null, trackUrl: trackUrl(one.id) });
     }
 
     const status = searchParams.get('status');
@@ -213,9 +216,19 @@ export async function GET(req: Request) {
       trocoPixPorPedido.set(t.orderId, Math.round(((trocoPixPorPedido.get(t.orderId) || 0) + Number(t.amount || 0)) * 100) / 100);
     }
     const comTroco = enxuto.map((o: any) => ({ ...o, trocoPix: trocoPixPorPedido.get(o.id) || 0, trackUrl: trackUrl(o.id) }));
+    // "entregue" marcado pelo entregador fica em Setting (sem migração). O
+    // pedido continua aberto até o operador concluir, quando o dinheiro volta.
+    const deliveredById = new Map<string, string>();
+    if (ids.length) {
+      const rows = await prisma.setting
+        .findMany({ where: { key: { in: ids.map((i) => `entregue:${i}`) } } })
+        .catch(() => []);
+      for (const r of rows) deliveredById.set(r.key.slice('entregue:'.length), r.value);
+    }
+    const comEntrega = comTroco.map((o: any) => ({ ...o, deliveredAt: deliveredById.get(o.id) || null }));
     // PIX abandonado não pode inflar relatório: vence e sai como cancelado
     void sweepExpiredPix();
-    return NextResponse.json(comTroco);
+    return NextResponse.json(comEntrega);
   } catch (e: any) {
     return NextResponse.json([], { status: 200 });
   }
@@ -672,7 +685,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   const b = await req.json();
-  const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, paidAt: true, pixStatus: true, payment: true } });
+  const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, updatedAt: true, paidAt: true, pixStatus: true, payment: true } });
   if (!prev) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
   const data: any = {};
   // pagamento em aberto (a receber): concluir não pode marcar como pago sozinho.
@@ -762,5 +775,44 @@ export async function PATCH(req: Request) {
   }
   if (b.status === 'pronto')
     await prisma.notification.create({ data: { kind: 'pronto', text: `Pedido #${order.number} pronto` } });
-  return NextResponse.json({ ...order, ...(cashLaunch ? { cashLaunch } : {}) });
+  // Tempo de entrega: guarda a hora em que o pedido saiu para entrega (Setting,
+  // sem migração) e devolve quantos minutos levou ao marcar como entregue.
+  const saiuKey = `saiu:${b.id}`;
+  let deliveryMinutes: number | undefined;
+  if (b.status === 'entrega' && prev.status !== 'entrega') {
+    const value = new Date().toISOString();
+    await prisma.setting.upsert({
+      where: { key: saiuKey },
+      update: { value },
+      create: { key: saiuKey, value },
+    }).catch(() => {});
+  }
+  if (b.status === 'concluido' && prev.status === 'entrega') {
+    const row = await prisma.setting.findUnique({ where: { key: saiuKey } }).catch(() => null);
+    // pedido despachado antes desta versão não tem a hora salva: usa a última
+    // atualização como aproximação
+    const saiu = row?.value ? new Date(row.value) : prev.updatedAt;
+    const ms = Date.now() - saiu.getTime();
+    if (Number.isFinite(ms) && ms >= 0) deliveryMinutes = Math.round(ms / 60000);
+    await prisma.setting.deleteMany({ where: { key: saiuKey } }).catch(() => {});
+  }
+  // Entregador marcou a entrega: o pedido NÃO vira concluído, porque o
+  // dinheiro só volta depois. Ele ganha a marca "entregue" e continua na lista
+  // do entregador e na coluna "Saiu pra entrega" até o operador concluir.
+  if (b.delivered === true) {
+    const row = await prisma.setting.findUnique({ where: { key: saiuKey } }).catch(() => null);
+    const saiu = row?.value ? new Date(row.value) : prev.updatedAt;
+    const ms = Date.now() - saiu.getTime();
+    if (Number.isFinite(ms) && ms >= 0) deliveryMinutes = Math.round(ms / 60000);
+    const value = new Date().toISOString();
+    await prisma.setting.upsert({
+      where: { key: `entregue:${b.id}` },
+      update: { value },
+      create: { key: `entregue:${b.id}`, value },
+    }).catch(() => {});
+  }
+  if (b.status === 'cancelado') {
+    await prisma.setting.deleteMany({ where: { key: { in: [saiuKey, `entregue:${b.id}`] } } }).catch(() => {});
+  }
+  return NextResponse.json({ ...order, ...(cashLaunch ? { cashLaunch } : {}), ...(deliveryMinutes !== undefined ? { deliveryMinutes } : {}) });
 }

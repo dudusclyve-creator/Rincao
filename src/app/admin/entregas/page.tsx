@@ -1,10 +1,12 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { BRL } from '@/lib/utils';
+import { BRL, showToast, mapsStopsLink, openWhatsApp } from '@/lib/utils';
+import RouteMap from '@/components/RouteMap';
 import {
   MapPin, Phone, Plus, Trash2, X, Check, Pencil,
   ChevronDown, ChevronUp, Circle, CircleDot, Ban, Zap,
-  Truck, BarChart3, Users, LayoutGrid, Banknote, CreditCard, Smartphone, CircleCheck, GripVertical
+  Truck, BarChart3, Users, LayoutGrid, Banknote, CreditCard, Smartphone, CircleCheck, GripVertical,
+  Route, Crosshair, RefreshCw, Save, Navigation, MessageCircle, Copy
 } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -53,7 +55,7 @@ function getPaymentDisplay(payment: string) {
   return PAYMENT_INFO[payment] || PAYMENT_INFO.pix;
 }
 
-type Tab = 'pedidos' | 'entregadores' | 'bairros' | 'relatorio';
+type Tab = 'pedidos' | 'rota' | 'entregadores' | 'bairros' | 'relatorio';
 
 function SortableAreaRow({ id, dim, children }: { id: string; dim?: boolean; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
@@ -85,6 +87,42 @@ function SortableAreaRow({ id, dim, children }: { id: string; dim?: boolean; chi
   );
 }
 
+function SortableStopRow({ id, index, children }: { id: string; index: number; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
+        background: 'rgba(255,255,255,0.03)',
+        border: '1px solid rgba(255,255,255,0.06)',
+      }}
+      className="rounded-xl px-3 py-2.5 touch-none"
+    >
+      <div className="flex items-center gap-2.5">
+        <button
+          {...attributes}
+          {...listeners}
+          title="Arraste para mudar a ordem da parada"
+          className="shrink-0 cursor-grab active:cursor-grabbing focus:outline-none touch-none"
+          style={{ color: '#6b7280' }}
+        >
+          <GripVertical size={14} />
+        </button>
+        <div
+          className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black shrink-0"
+          style={{ background: 'rgba(245,158,11,0.15)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.3)' }}
+        >
+          {index + 1}
+        </div>
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export default function Entregas() {
   const [drivers, setDrivers] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
@@ -110,6 +148,14 @@ export default function Entregas() {
   const [confirmDeleteDriver, setConfirmDeleteDriver] = useState<string | null>(null);
   const draggingRef = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // montador de rota: paradas do entregador no dia e a ordem gravada
+  const [routeDriver, setRouteDriver] = useState('');
+  const [routeDate, setRouteDate] = useState('');
+  const [routeStops, setRouteStops] = useState<any[]>([]);
+  const [routeOrigin, setRouteOrigin] = useState<any>(null);
+  const [routeSaved, setRouteSaved] = useState(false);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeBusy, setRouteBusy] = useState('');
 
   const load = useCallback(async () => {
     const [d, o, a] = await Promise.all([
@@ -216,8 +262,147 @@ export default function Entregas() {
     }
   };
 
+  // --- montador de rota ---------------------------------------------------
+  const loadRoute = useCallback(async (driverId: string) => {
+    setRouteLoading(true);
+    try {
+      const res = await fetch(`/api/delivery-route${driverId ? `?driverId=${encodeURIComponent(driverId)}` : ''}`);
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.stops)) {
+        setRouteStops(data.stops);
+        setRouteOrigin(data.origin || null);
+        setRouteSaved(!!data.saved);
+        setRouteDate(data.date || '');
+        // a origem (endereço da loja) é buscada uma vez e fica gravada
+        if (!data.origin && data.stops.length > 0) {
+          fetch('/api/delivery-route', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'store' }),
+          }).catch(() => null);
+        }
+      }
+    } finally {
+      setRouteLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'rota') loadRoute(routeDriver);
+  }, [tab, routeDriver, loadRoute]);
+
+  const saveRoute = async () => {
+    setRouteBusy('save');
+    try {
+      const res = await fetch('/api/delivery-route', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'order', driverId: routeDriver, date: routeDate, orderIds: routeStops.map((s: any) => s.orderId) }),
+      });
+      if (!res.ok) throw new Error();
+      setRouteSaved(true);
+      showToast('Ordem da rota salva', 'success');
+    } catch {
+      showToast('Não foi possível salvar a rota', 'error');
+    } finally {
+      setRouteBusy('');
+    }
+  };
+
+  // volta para a sugestão automática (vizinho mais próximo saindo da loja)
+  const suggestRoute = async () => {
+    setRouteBusy('suggest');
+    try {
+      const res = await fetch('/api/delivery-route', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'order', driverId: routeDriver, date: routeDate, orderIds: [] }),
+      });
+      if (!res.ok) throw new Error();
+      await loadRoute(routeDriver);
+    } catch {
+      showToast('Não foi possível recalcular a ordem', 'error');
+    } finally {
+      setRouteBusy('');
+    }
+  };
+
+  // busca os pontos que ainda faltam (uma parada por vez, o servidor guarda
+  // em cache; 6 por clique para a tela não ficar presa)
+  const geocodeMissing = async () => {
+    const missing = routeStops.filter((s: any) => !s.coords).slice(0, 6);
+    if (!missing.length) return;
+    setRouteBusy('geo');
+    try {
+      for (const s of missing) {
+        const res = await fetch('/api/delivery-route', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'geocode', orderId: s.orderId }),
+        });
+        const data = await res.json().catch(() => null);
+        if (data?.coords) {
+          setRouteStops((cur) => cur.map((x: any) => (x.orderId === s.orderId ? { ...x, coords: data.coords, source: 'cache' } : x)));
+        }
+      }
+      await loadRoute(routeDriver);
+    } catch {
+      showToast('Não foi possível buscar todos os pontos', 'error');
+    } finally {
+      setRouteBusy('');
+    }
+  };
+
+  // link com as paradas na ordem atual (Google Maps, sem chave de API)
+  const routeMapsLink = () =>
+    mapsStopsLink(
+      routeStops
+        .filter((s: any) => s.coords || String(s.addressText || '').trim())
+        .map((s: any) => ({ coords: s.coords, text: s.addressText, exact: s.source === 'pino' })),
+      routeOrigin,
+    );
+
+  // texto da rota para mandar no WhatsApp do entregador
+  const routeText = () => {
+    const dt = routeDate ? routeDate.split('-').reverse().join('/') : '';
+    const lines = [`*ROTA DE ENTREGA${dt ? ` · ${dt}` : ''}*`, ''];
+    routeStops.forEach((s: any, i: number) => {
+      lines.push(`${i + 1}. #${s.number} ${s.customerName}`);
+      lines.push(`   ${s.addressText || 'Sem endereço'}`);
+    });
+    const link = routeMapsLink();
+    if (link) lines.push('', `*Mapa da rota:* ${link}`);
+    return lines.join('\n');
+  };
+
+  const sendRouteWhatsApp = () => {
+    const driver = drivers.find((d: any) => d.id === routeDriver);
+    if (!driver?.phone) {
+      showToast('Escolha o entregador com telefone para enviar', 'warning');
+      return;
+    }
+    openWhatsApp(driver.phone, routeText());
+  };
+
+  const copyRoute = async () => {
+    try {
+      await navigator.clipboard.writeText(routeText());
+      showToast('Rota copiada', 'success');
+    } catch {
+      showToast('Não foi possível copiar a rota', 'error');
+    }
+  };
+
+  const onStopDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setRouteStops((cur) => {
+      const oldIndex = cur.findIndex((s: any) => s.orderId === active.id);
+      const newIndex = cur.findIndex((s: any) => s.orderId === over.id);
+      if (oldIndex < 0 || newIndex < 0) return cur;
+      return arrayMove(cur, oldIndex, newIndex);
+    });
+  };
+
   const tabs: { id: Tab; label: string; icon: any; count: number; color: string }[] = [
     { id: 'pedidos', label: 'Pedidos Ativos', icon: Zap, count: delivery.length, color: '#f59e0b' },
+    { id: 'rota', label: 'Rota', icon: Route, count: routeStops.length, color: '#22d3ee' },
     { id: 'entregadores', label: 'Entregadores', icon: Users, count: drivers.length, color: '#22c55e' },
     { id: 'bairros', label: 'Bairros', icon: LayoutGrid, count: areas.length, color: '#3b82f6' },
     { id: 'relatorio', label: 'Relatório', icon: BarChart3, count: reportOrders.length, color: '#a855f7' },
@@ -335,6 +520,111 @@ export default function Entregas() {
             <p className="text-xs text-gray-500">Nenhum pedido ativo</p>
           </div>
         )
+      )}
+
+      {tab === 'rota' && (
+        <div className="space-y-3">
+          <div className="rounded-xl p-3 flex flex-col md:flex-row md:items-center gap-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(34,211,238,0.12)' }}>
+                <Route size={14} style={{ color: '#22d3ee' }} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-white">Rota do dia · {routeStops.length} parada(s)</p>
+                <p className="text-[10px] text-gray-500">
+                  {routeSaved ? 'Ordem salva para hoje' : 'Sugestão pelo ponto mais próximo'} · {routeStops.filter((s: any) => !s.coords).length} sem ponto
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select className="input text-xs md:w-56" value={routeDriver} onChange={(e) => setRouteDriver(e.target.value)}>
+                <option value="">Todos os entregadores</option>
+                {drivers.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <a href="/entregador" target="_blank" rel="noreferrer" title="Abrir a tela do entregador no celular"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold shrink-0"
+                style={{ background: 'rgba(255,255,255,0.06)', color: '#d4d4d4', border: '1px solid rgba(255,255,255,0.1)' }}>
+                <Smartphone size={12} /> Modo entregador
+              </a>
+            </div>
+          </div>
+
+          {routeLoading ? (
+            <div className="text-center py-10 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
+              <p className="text-xs text-gray-500">Montando a rota…</p>
+            </div>
+          ) : routeStops.length === 0 ? (
+            <div className="text-center py-12 rounded-xl" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
+              <Route size={24} className="text-gray-600 mx-auto mb-2" />
+              <p className="text-xs text-gray-500">Nenhuma entrega ativa para montar a rota</p>
+            </div>
+          ) : (
+            <>
+              <RouteMap origin={routeOrigin} stops={routeStops} height={240} />
+
+              <div className="flex flex-wrap gap-2">
+                <button onClick={geocodeMissing} disabled={!!routeBusy || routeStops.every((s: any) => s.coords)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold pdv-btn-hover disabled:opacity-50"
+                  style={{ background: 'rgba(59,130,246,0.12)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.25)' }}>
+                  <Crosshair size={12} /> {routeBusy === 'geo' ? 'Buscando…' : 'Buscar pontos'}
+                </button>
+                <button onClick={suggestRoute} disabled={!!routeBusy}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold pdv-btn-hover disabled:opacity-50"
+                  style={{ background: 'rgba(255,255,255,0.06)', color: '#d4d4d4', border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <RefreshCw size={12} /> Ordem sugerida
+                </button>
+                <button onClick={saveRoute} disabled={!!routeBusy}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold text-black pdv-btn-hover disabled:opacity-50 ml-auto"
+                  style={{ background: 'linear-gradient(135deg, #fbbf24, #f59e0b)' }}>
+                  <Save size={12} /> {routeBusy === 'save' ? 'Salvando…' : 'Salvar ordem'}
+                </button>
+                {routeMapsLink() && (
+                  <a href={routeMapsLink()} target="_blank" rel="noreferrer"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold pdv-btn-hover"
+                    style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.3)' }}>
+                    <Navigation size={12} /> Abrir no Maps
+                  </a>
+                )}
+                <button onClick={sendRouteWhatsApp} disabled={!routeStops.length}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold text-white pdv-btn-hover disabled:opacity-50"
+                  style={{ background: 'rgba(37,211,102,0.16)', border: '1px solid rgba(37,211,102,0.35)', color: '#4ade80' }}>
+                  <MessageCircle size={12} /> WhatsApp
+                </button>
+                <button onClick={copyRoute}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold pdv-btn-hover"
+                  style={{ background: 'rgba(255,255,255,0.06)', color: '#d4d4d4', border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <Copy size={12} /> Copiar
+                </button>
+              </div>
+
+              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onStopDragEnd}>
+                <SortableContext items={routeStops.map((s: any) => s.orderId)} strategy={verticalListSortingStrategy}>
+                  <div className="space-y-1.5">
+                    {routeStops.map((s: any, idx: number) => (
+                      <SortableStopRow key={s.orderId} id={s.orderId} index={idx}>
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white">
+                              #{s.number} · {s.customerName}
+                            </p>
+                            <p className="text-[10px] text-gray-400 truncate">{s.addressText || 'Sem endereço'}</p>
+                          </div>
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                            style={s.coords
+                              ? { background: 'rgba(34,197,94,0.12)', color: '#4ade80' }
+                              : { background: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
+                            {s.source === 'pino' ? 'ponto do cliente' : s.coords ? 'ponto aproximado' : 'sem ponto'}
+                          </span>
+                        </div>
+                      </SortableStopRow>
+                    ))}
+                  </div>
+                </SortableContext>
+              </DndContext>
+              <p className="text-[9px] text-gray-600">Arraste pelo ícone à esquerda para mudar a ordem. A ordem vale só para hoje e para o entregador escolhido.</p>
+            </>
+          )}
+        </div>
       )}
 
       {tab === 'entregadores' && (

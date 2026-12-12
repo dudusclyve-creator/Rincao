@@ -65,6 +65,23 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // Tela do entregador (celular): exige sessão e a área de entregas, mas sem o
+  // menu do painel.
+  if (pathname === '/entregador' || pathname.startsWith('/entregador/')) {
+    const session = req.cookies.get('session')?.value;
+    if (!session) return NextResponse.redirect(new URL('/admin/login', req.url));
+    const { ok, role } = await verifyToken(session);
+    if (!ok) {
+      const res = NextResponse.redirect(new URL('/admin/login', req.url));
+      res.cookies.delete('session');
+      return res;
+    }
+    if (role && !can(role, 'entregas')) {
+      return NextResponse.redirect(new URL(ROLE_HOME[role] || '/admin/login', req.url));
+    }
+    return NextResponse.next();
+  }
+
   // Admin login — allow if no valid session, redirect to admin if valid
   if (pathname === '/admin/login') {
     const session = req.cookies.get('session')?.value;
@@ -97,5 +114,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/api/:path*'],
+  matcher: ['/admin/:path*', '/api/:path*', '/entregador/:path*', '/entregador'],
 };

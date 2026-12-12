@@ -35,6 +35,38 @@ export const mapsRouteLink = (destination?: string | null, coords?: Coords | nul
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 };
 
+// Navegação até uma parada. O pino do mapa vem do OpenStreetMap, que muitas
+// ruas não têm número: nesse caso a coordenada cai no meio da rua e o Google
+// mostra outro número. Por isso o endereço escrito tem prioridade, e a
+// coordenada só vai quando ela veio de um pino do cliente (exact = true).
+export const mapsDirectionsLink = (destination?: string | null, coords?: Coords | null, exact = false) => {
+  const txt = String(destination || '').trim();
+  const q = exact && coords ? formatCoords(coords) : txt || (coords ? formatCoords(coords) : '');
+  return q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}` : '';
+};
+
+export type MapStop = { coords?: Coords | null; text?: string; exact?: boolean };
+
+// Uma parada para o Google: endereço escrito quando o ponto é aproximado; a
+// coordenada só quando é um pino real.
+const stopQuery = (p: MapStop) => {
+  if (p.exact && p.coords) return formatCoords(p.coords);
+  const txt = String(p.text || '').trim();
+  return txt || (p.coords ? formatCoords(p.coords) : '');
+};
+
+// Rota com várias paradas no Google Maps. Aceita a origem (loja) e até 9
+// pontos intermediários; o último ponto vira o destino.
+export const mapsStopsLink = (points: (Coords | MapStop)[], origin?: Coords | null) => {
+  const q = points.map((p) => (p && 'lat' in p ? formatCoords(p) : stopQuery(p as MapStop))).filter(Boolean);
+  if (!q.length) return '';
+  const params = new URLSearchParams({ api: '1', travelmode: 'driving', destination: q[q.length - 1] });
+  if (origin) params.set('origin', formatCoords(origin));
+  const way = q.slice(0, -1).slice(0, 9);
+  if (way.length) params.set('waypoints', way.join('|'));
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+};
+
 // Busca sem frescura: ignora acento e maiúscula/minúscula.
 // "xin" acha "Xis", "calabresa" acha "Calabrêsa", "pao" acha "Pão".
 export const norm = (s: any) =>

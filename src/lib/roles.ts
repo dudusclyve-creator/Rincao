@@ -47,5 +47,5 @@ export const ROLE_HOME: Record<string, string> = {
   gerente: '/admin',
   caixa: '/admin',
   cozinha: '/admin/cozinha',
-  entregador: '/admin/entregas',
+  entregador: '/entregador',
 };
