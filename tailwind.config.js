@@ -8,7 +8,7 @@ module.exports = {
         ink: '#16161a',
         paper: '#fafaf9'
       },
-      fontFamily: { sans: ['Inter','system-ui','sans-serif'] }
+      fontFamily: { sans: ['Rincao Sans','Segoe UI','system-ui','sans-serif'] }
     }
   },
   plugins: []

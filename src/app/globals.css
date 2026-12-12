@@ -16,6 +16,21 @@ body { @apply text-neutral-900 antialiased; background: #0f0c14; color: #f0e8e0;
 }
 .font-menu { font-family: 'Inter Var', 'Segoe UI', system-ui, -apple-system, sans-serif; }
 
+/* Fonte do sistema (painel, caixa, entregador): Source Sans 3, auto-hospedada
+   com todos os pesos (200-900). A fonte anterior (Segoe UI) não tinha peso
+   preto de verdade e o navegador engrossava os dígitos por conta própria,
+   fechando as voltas do "8" — em valores como R$ 688,50 ele parecia "6".
+   Aqui os pesos são reais e os dígitos ficam inequívocos. */
+@font-face {
+  font-family: 'Rincao Sans';
+  src: url('/fonts/source-sans-3-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+/* Números tabulares: colunas de valores alinhadas (caixa, relatórios, listas). */
+body { font-variant-numeric: tabular-nums; }
+
 /* Mapa do ponto exato de entrega (Leaflet) — tema escuro */
 @keyframes mapExpandIn {
   from { opacity: 0; transform: translateY(10px); }

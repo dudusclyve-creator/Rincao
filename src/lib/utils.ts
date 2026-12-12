@@ -851,7 +851,7 @@ export function showToast(msg: string, type: ToastType = 'info', duration = 3000
 
   const el = document.createElement('div');
   el.id = 'global-toast';
-  el.style.cssText = `position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;background:${c.bg};border:1px solid ${c.border};color:${c.text};padding:10px 20px;border-radius:12px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;backdrop-filter:blur(12px);box-shadow:0 8px 32px rgba(0,0,0,0.3);animation:slideDown 0.3s ease;font-family:system-ui;`;
+  el.style.cssText = `position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;background:${c.bg};border:1px solid ${c.border};color:${c.text};padding:10px 20px;border-radius:12px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;backdrop-filter:blur(12px);box-shadow:0 8px 32px rgba(0,0,0,0.3);animation:slideDown 0.3s ease;font-family:'Rincao Sans','Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;`;
   el.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">${c.icon}</span>${msg}`;
   document.body.appendChild(el);
 
