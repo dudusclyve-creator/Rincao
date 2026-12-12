@@ -407,6 +407,9 @@ export default function EntregadorPage() {
                       <div key={e.orderId} className="px-3 py-2 flex items-center gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
                         <div className="min-w-0 flex-1">
                           <p className="text-[11px] font-bold text-white truncate">#{e.number} · {e.customerName}</p>
+                          {e.addressShort && (
+                            <p className="text-[10px] text-gray-300 truncate">{e.addressShort}</p>
+                          )}
                           <p className="text-[9px] text-gray-500">
                             {fmtHora(e.entregueEm)}
                             {typeof e.minutos === 'number' ? ` · levou ${fmtDur(e.minutos)}` : ''}

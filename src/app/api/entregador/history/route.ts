@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { parseAddress, type AddressZone } from '@/lib/address';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,9 +25,40 @@ const zero = () => ({ entregas: 0, corridas: 0, minutos: 0 });
 
 type Fechamento = { at: string; entregas: number; corridas: number; ids: string[] };
 type Entrega = {
-  orderId: string; number: number; customerName: string; addressText: string;
+  orderId: string; number: number; customerName: string;
+  /** só rua e número (a lista do celular não precisa de bairro/cidade) */
+  addressShort: string;
   entregueEm: string; minutos: number | null; taxa: number; payment: string;
 };
+
+async function loadZones(): Promise<AddressZone[]> {
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: 'deliveryAreas' } });
+    const areas = row ? JSON.parse(row.value)?.areas || [] : [];
+    return areas
+      .filter((a: any) => a?.name)
+      .map((a: any) => ({ name: a.name, city: a.city || 'Santana do Livramento' }));
+  } catch {
+    return [];
+  }
+}
+
+// "Rua X, 123" — sem complemento, bairro nem cidade. O cliente às vezes digita
+// o número colado no nome da rua ("Clementino 165"), então tira a repetição.
+function enderecoCurto(text: string, zones: AddressZone[]): string {
+  const full = String(text || '').trim();
+  if (!full) return '';
+  const p = parseAddress(full, zones);
+  let rua = p.street;
+  if (rua && p.number) {
+    const suf = new RegExp(`\\s+${p.number}$`);
+    if (suf.test(rua)) rua = rua.replace(suf, '').trim();
+  }
+  const curto = [rua, p.number].filter(Boolean).join(', ');
+  if (curto) return curto;
+  // formato fora do padrão: usa o que vem antes do primeiro " - "
+  return full.split(' - ')[0].trim();
+}
 
 const chaveTurno = (driverId: string, date: string) => `turno:${driverId}:${date}`;
 
@@ -54,7 +86,7 @@ async function carregarEntregas(driverId: string) {
   const desdeYmd = diaOperacional(new Date(Date.now() - 29 * 24 * 60 * 60 * 1000));
   const desde = inicioDiaOperacional(desdeYmd);
 
-  const [orders, driver] = await Promise.all([
+  const [orders, driver, zones] = await Promise.all([
     prisma.order.findMany({
       where: {
         driverId,
@@ -74,6 +106,7 @@ async function carregarEntregas(driverId: string) {
       take: 800,
     }),
     prisma.driver.findUnique({ where: { id: driverId }, select: { id: true, name: true } }).catch(() => null),
+    loadZones(),
   ]);
 
   const ids = orders.map((o) => o.id);
@@ -104,7 +137,7 @@ async function carregarEntregas(driverId: string) {
       orderId: o.id,
       number: o.number,
       customerName: o.customerName,
-      addressText: o.addressText || '',
+      addressShort: enderecoCurto(o.addressText || '', zones),
       entregueEm: at.toISOString(),
       minutos,
       taxa: Math.max(0, Number(o.deliveryFee || 0)),
