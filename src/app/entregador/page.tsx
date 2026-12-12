@@ -24,6 +24,9 @@ export default function EntregadorPage() {
   const [lastDelivery, setLastDelivery] = useState<{ number: number; customerName: string; minutes: number | null } | null>(null);
   // entregas do dia e dos últimos dias (quantas e quanto somou em corridas)
   const [history, setHistory] = useState<any>(null);
+  // acerto do turno: confirmar o recebimento e zerar o dia
+  const [fechando, setFechando] = useState(false);
+  const [fechandoBusy, setFechandoBusy] = useState(false);
   // relógio da tela: atualiza o "saiu há X min" sem recarregar a rota
   const [, setTick] = useState(0);
 
@@ -40,6 +43,31 @@ export default function EntregadorPage() {
     } catch { /* segue sem histórico */ }
   }, []);
 
+  // Recebi o valor do turno: o servidor recalcula as entregas em aberto, grava o
+  // acerto e a tela zera. O que já foi recebido fica listado logo abaixo.
+  const encerrarTurno = async () => {
+    if (!driverId || fechandoBusy) return;
+    setFechandoBusy(true);
+    try {
+      const res = await fetch('/api/entregador/history', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast(data?.error || 'Não foi possível encerrar o turno', 'error');
+        return;
+      }
+      setFechando(false);
+      showToast('Turno encerrado — valor recebido registrado', 'success');
+      await loadHistory(driverId);
+    } catch {
+      showToast('Não foi possível encerrar o turno', 'error');
+    } finally {
+      setFechandoBusy(false);
+    }
+  };
+
   const load = useCallback(async (id: string) => {
     if (!id) return;
     setLoading(true);
@@ -54,8 +82,7 @@ export default function EntregadorPage() {
     } finally {
       setLoading(false);
     }
-    loadHistory(id);
-  }, [loadHistory]);
+  }, []);
 
   // quem está logado e qual é o cadastro de entregador dele
   useEffect(() => {
@@ -80,6 +107,15 @@ export default function EntregadorPage() {
   useEffect(() => {
     if (driverId) load(driverId);
   }, [driverId, load]);
+
+  // histórico/acerto não precisa vir a cada 10 s como a rota: 1x por minuto
+  // basta (e é atualizado na hora em que marca entrega ou encerra o turno)
+  useEffect(() => {
+    if (!driverId) return;
+    loadHistory(driverId);
+    const t = setInterval(() => loadHistory(driverId), 60000);
+    return () => clearInterval(t);
+  }, [driverId, loadHistory]);
 
   // pedido novo pode cair a qualquer hora: atualiza sozinho. Pedido concluído
   // pelo operador também sai da lista sem precisar recarregar a tela.
@@ -118,6 +154,7 @@ export default function EntregadorPage() {
       if (stop) setLastDelivery({ number: stop.number, customerName: stop.customerName, minutes });
       setConfirmId(null);
       await load(driverId);
+      loadHistory(driverId);
       showToast(minutes !== null ? `Entrega marcada — levou ${fmtDur(minutes)}` : 'Entrega marcada', 'success');
     } catch {
       showToast('Não consegui marcar. Tente de novo.', 'error');
@@ -292,12 +329,15 @@ export default function EntregadorPage() {
               </>
             )}
 
-            {history?.hoje && (
+            {history?.hoje && (() => {
+              const recebidos = Array.isArray(history.recebido?.fechamentos) ? history.recebido.fechamentos : [];
+              const temRecebido = recebidos.length > 0;
+              return (
               <div className="mt-4">
                 <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-[11px] font-bold flex items-center gap-1.5">
-                      <Wallet size={12} className="text-amber-400" /> Hoje · {history.hoje.entregas} entrega(s)
+                      <Wallet size={12} className="text-amber-400" /> {temRecebido ? 'Turno atual' : 'Hoje'} · {history.hoje.entregas} entrega(s)
                     </p>
                     {history.hoje.minutos > 0 && (
                       <span className="text-[9px] font-bold text-gray-500 inline-flex items-center gap-1">
@@ -306,15 +346,62 @@ export default function EntregadorPage() {
                     )}
                   </div>
                   <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.18)' }}>
-                    <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: '#4ade80' }}>Corridas de hoje</p>
+                    <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: '#4ade80' }}>
+                      {temRecebido ? 'Corridas do turno atual' : 'Corridas de hoje'}
+                    </p>
                     <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.corridas)}</p>
                   </div>
+
+                  {history.hoje.entregas > 0 && (!fechando ? (
+                    <button onClick={() => setFechando(true)}
+                      className="mt-2 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-[11px] font-bold"
+                      style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.35)', color: '#4ade80' }}>
+                      <Check size={13} /> Recebi {BRL(history.hoje.corridas)} — encerrar turno
+                    </button>
+                  ) : (
+                    <div className="mt-2 rounded-lg p-2.5" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)' }}>
+                      <p className="text-[10px] text-gray-300 leading-snug">
+                        Confirmar que você recebeu <b className="text-white">{BRL(history.hoje.corridas)}</b> pelas {history.hoje.entregas} entrega(s)? O painel zera e o próximo pedido já conta no novo turno.
+                      </p>
+                      <div className="flex gap-1.5 mt-2">
+                        <button onClick={encerrarTurno} disabled={fechandoBusy}
+                          className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold disabled:opacity-60"
+                          style={{ background: 'linear-gradient(135deg,#22c55e,#16a34a)', color: '#04130a' }}>
+                          <Check size={12} /> {fechandoBusy ? 'Encerrando…' : 'Sim, recebi'}
+                        </button>
+                        <button onClick={() => setFechando(false)} disabled={fechandoBusy}
+                          className="px-3 py-2 rounded-lg text-[11px] font-bold text-gray-400"
+                          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
+
+                {temRecebido && (
+                  <div className="mt-2 rounded-xl overflow-hidden" style={{ background: 'rgba(34,197,94,0.06)', border: '1px solid rgba(34,197,94,0.2)' }}>
+                    <div className="px-3 py-2 flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5" style={{ color: '#4ade80' }}>
+                        <CircleCheck size={11} /> Recebido hoje
+                      </p>
+                      <span className="text-[11px] font-black" style={{ color: '#4ade80' }}>{BRL(history.recebido.corridas)}</span>
+                    </div>
+                    {recebidos.map((f: any, i: number) => (
+                      <div key={`${f.at}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span className="text-[10px] text-gray-400">
+                          {f.entregas} entrega(s) · acerto às {fmtHora(f.at)}
+                        </span>
+                        <span className="text-[11px] font-bold shrink-0" style={{ color: '#4ade80' }}>{BRL(f.corridas)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {Array.isArray(history.ultimas) && history.ultimas.length > 0 && (
                   <div className="mt-2 rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
                     <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-                      <History size={11} /> Entregues hoje
+                      <History size={11} /> {temRecebido ? 'Entregues no turno atual' : 'Entregues hoje'}
                     </p>
                     {history.ultimas.map((e: any) => (
                       <div key={e.orderId} className="px-3 py-2 flex items-center gap-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
@@ -345,7 +432,8 @@ export default function EntregadorPage() {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             <button onClick={sair} className="mt-6 mx-auto flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
               <LogOut size={12} /> Sair
