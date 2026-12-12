@@ -305,15 +305,9 @@ export default function EntregadorPage() {
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.18)' }}>
-                      <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: '#4ade80' }}>Corridas</p>
-                      <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.corridas)}</p>
-                    </div>
-                    <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                      <p className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Pedidos</p>
-                      <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.pedidos)}</p>
-                    </div>
+                  <div className="rounded-lg px-2.5 py-2" style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.18)' }}>
+                    <p className="text-[9px] font-bold uppercase tracking-wider" style={{ color: '#4ade80' }}>Corridas de hoje</p>
+                    <p className="text-base font-black text-white leading-tight">{BRL(history.hoje.corridas)}</p>
                   </div>
                 </div>
 

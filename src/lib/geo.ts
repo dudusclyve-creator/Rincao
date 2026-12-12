@@ -207,7 +207,7 @@ export async function findStoreCoords(): Promise<Coords | null> {
   const hit = await geocodeAddress(address);
   // resultado muito longe do ponto conhecido = a busca pegou outro trecho da
   // avenida; a rota precisa sair do lugar certo
-  if (!hit || distanceKm(hit.coords, STORE_POINT) > 2) return STORE_POINT;
+  if (!hit || distanceKm(hit.coords, STORE_POINT) > 0.8) return STORE_POINT;
   const value = `${hit.coords.lat},${hit.coords.lng}`;
   await prisma.setting.upsert({
     where: { key: 'storeCoords' },

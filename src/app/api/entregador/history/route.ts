@@ -12,7 +12,7 @@ const TZ = 'America/Sao_Paulo';
 const ymd = (d: Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const startOfDay = (dateYmd: string) => new Date(`${dateYmd}T00:00:00-03:00`);
-const zero = () => ({ entregas: 0, corridas: 0, pedidos: 0, minutos: 0 });
+const zero = () => ({ entregas: 0, corridas: 0, minutos: 0 });
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
       },
       select: {
         id: true, number: true, customerName: true, addressText: true, status: true,
-        deliveryFee: true, total: true, payment: true, createdAt: true, endedAt: true, updatedAt: true,
+        deliveryFee: true, payment: true, createdAt: true, endedAt: true, updatedAt: true,
       },
       orderBy: { number: 'desc' },
       take: 300,
@@ -59,7 +59,7 @@ export async function GET(req: Request) {
 
   type Entrega = {
     orderId: string; number: number; customerName: string; addressText: string;
-    entregueEm: string; minutos: number | null; taxa: number; total: number; payment: string;
+    entregueEm: string; minutos: number | null; taxa: number; payment: string;
   };
   const entregas: Entrega[] = [];
 
@@ -87,7 +87,6 @@ export async function GET(req: Request) {
       entregueEm: at.toISOString(),
       minutos,
       taxa: Math.max(0, Number(o.deliveryFee || 0)),
-      total: Math.max(0, Number(o.total || 0)),
       payment: o.payment || '',
     });
   }
@@ -99,7 +98,6 @@ export async function GET(req: Request) {
     const g = porDia.get(dia) || { ...zero(), minutosLista: [] };
     g.entregas += 1;
     g.corridas += e.taxa;
-    g.pedidos += e.total;
     if (e.minutos !== null) g.minutosLista.push(e.minutos);
     porDia.set(dia, g);
   }
@@ -107,7 +105,6 @@ export async function GET(req: Request) {
   const resumo = (g?: ReturnType<typeof zero> & { minutosLista: number[] }) => ({
     entregas: g?.entregas || 0,
     corridas: Math.round((g?.corridas || 0) * 100) / 100,
-    pedidos: Math.round((g?.pedidos || 0) * 100) / 100,
     minutos: g?.minutosLista.length
       ? Math.round(g.minutosLista.reduce((a, b) => a + b, 0) / g.minutosLista.length)
       : 0,
