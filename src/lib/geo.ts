@@ -22,6 +22,11 @@ type CacheEntry = { coords?: Coords; exact?: boolean; at: number };
 type CacheMap = Record<string, CacheEntry>;
 
 let lastCall = 0;
+// Cache em memória por alguns segundos: a montagem da rota consulta o cache
+// uma vez por parada e, no banco remoto, cada leitura custa ~0,7 s. O TTL curto
+// evita 9 idas ao banco na mesma abertura sem deixar o dado velho por muito tempo.
+let cacheMemo: { at: number; data: CacheMap } | null = null;
+const CACHE_MEMO_MS = 30000;
 
 const dig = (s: any) =>
   String(s || '')
@@ -34,10 +39,13 @@ const dig = (s: any) =>
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function readCache(): Promise<CacheMap> {
+  if (cacheMemo && Date.now() - cacheMemo.at < CACHE_MEMO_MS) return cacheMemo.data;
   try {
     const row = await prisma.setting.findUnique({ where: { key: CACHE_KEY } });
     const data = row ? JSON.parse(row.value) : {};
-    return data && typeof data === 'object' ? data : {};
+    const parsed = data && typeof data === 'object' ? data : {};
+    cacheMemo = { at: Date.now(), data: parsed };
+    return parsed;
   } catch {
     return {};
   }
@@ -57,6 +65,7 @@ async function writeCache(cache: CacheMap) {
     update: { value },
     create: { key: CACHE_KEY, value },
   });
+  cacheMemo = { at: Date.now(), data: cache };
 }
 
 function buildQueries(p: ParsedAddress, full: string): string[] {
