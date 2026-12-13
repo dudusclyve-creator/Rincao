@@ -6,7 +6,7 @@ import {
   DollarSign, Lock, Unlock, ArrowDownCircle, ArrowUpCircle, History,
   Smartphone, Banknote, CreditCard, AlertTriangle, CheckCircle2, X,
   TrendingUp, TrendingDown, Wallet, Receipt, ChevronDown, ChevronUp,
-  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight, RefreshCw, Archive, Printer, Bike, HandCoins
+  Minus, Plus, Calculator, XCircle, Clock, Check, ArrowUpRight, RefreshCw, Archive, Printer, Bike, HandCoins, Coins
 } from 'lucide-react';
 
 const PAYMENT_METHODS = [
@@ -692,6 +692,8 @@ export default function Caixa() {
     : [];
 
   const dinheiroGaveta = dinheiroPorMoeda(data.open?.movements || [], uyuPorReal, Number(data.open?.initial || 0), Number(data.open?.initialUyu || 0));
+  // câmbio usado só para mostrar quanto os pesos valem em reais na tela
+  const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
 
   const printClose = (h: any) => {
     const t = registerTotals(h.movements || [], Number(h.initial || 0));
@@ -946,7 +948,8 @@ export default function Caixa() {
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-            <StatCard icon={Wallet} label="Gaveta (dinheiro)" value={BRL(totals.gaveta)} color="#22c55e" sub={dinheiroGaveta.pesos > 0 ? `Inclui ${formatarPesoUruguaio(dinheiroGaveta.pesos)} em pesos` : `Total ${BRL(totals.total)}`} />
+            <StatCard icon={Wallet} label="Gaveta em reais" value={BRL(dinheiroGaveta.reais)} color="#22c55e" sub="dinheiro físico em R$" />
+            <StatCard icon={Coins} label="Gaveta em pesos" value={formatarPesoUruguaio(dinheiroGaveta.pesos)} color="#38bdf8" sub={`= ${BRL(dinheiroGaveta.pesos / cambio)} · câmbio 1 R$ = ${cambio} $U`} />
             <StatCard icon={TrendingUp} label="Vendas" value={BRL(totals.vendas)} color="#3b82f6" />
             <StatCard icon={ArrowDownCircle} label="Suprimentos" value={BRL(totals.entradas)} color="#8b5cf6" sub={`${data.open.movements.filter((m: any) => m.kind === 'suprimento').length} registro(s)`} />
             <StatCard icon={ArrowUpCircle} label="Sangrias" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => m.kind === 'sangria').length} registro(s)`} />
