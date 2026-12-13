@@ -532,6 +532,8 @@ export function cashReceiptText(o: {
   // gaveta separada por moeda (pesos uruguaios) e contagem informada em pesos
   cashReais?: number;
   cashPesos?: number;
+  // parte em pesos das vendas em dinheiro (mostra a soma nas duas moedas)
+  dinheiroPesos?: number;
   informedUyu?: number;
   uyuPorReal?: number;
   driverTotal?: number;
@@ -607,6 +609,12 @@ export function cashReceiptText(o: {
   out.push(c('Formas de pagamento:'));
   Object.entries(o.byMethod).forEach(([k, v]) => {
     rowWrap(`  ${k.toUpperCase()}`, BRL(v)).forEach((l) => out.push(l));
+    // dinheiro pode ter entrado em reais e em pesos: abre a soma nas duas moedas
+    if (k === 'dinheiro' && o.dinheiroPesos && o.dinheiroPesos > 0) {
+      const rate = o.uyuPorReal && o.uyuPorReal > 0 ? o.uyuPorReal : 10;
+      rowWrap('    em reais', BRL(Math.max(0, v - o.dinheiroPesos / rate))).forEach((l) => out.push(l));
+      rowWrap('    em pesos', formatarPesoUruguaio(o.dinheiroPesos)).forEach((l) => out.push(l));
+    }
   });
   out.push(line);
   out.push(center('Obrigado pela preferencia!'));

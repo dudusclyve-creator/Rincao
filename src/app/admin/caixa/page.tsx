@@ -136,6 +136,19 @@ function dinheiroPorMoeda(movs: any[], uyuPorReal: number, initial = 0, initialU
   return { reais: round(reais), pesos: round(pesos) };
 }
 
+// Quanto do dinheiro das vendas entrou em pesos uruguaios. O restante do valor
+// da forma "Dinheiro" entrou em reais (o total em R$ já converte os pesos).
+function pesosDasVendas(movs: any[]) {
+  let pesos = 0;
+  for (const m of movs || []) {
+    if (m.kind !== 'venda') continue;
+    if (!String(m.method || '').includes('dinheiro')) continue;
+    const moeda = moedaDaNota(m.orderNote);
+    pesos += moeda ? moeda.totalUyu : pesosDoTexto(m.reason);
+  }
+  return Math.round(pesos * 100) / 100;
+}
+
 function statusMeta(status: string) {  if (!status) return null;
   if (status === 'concluido') return { label: 'concluído', color: '#22c55e' };
   if (status === 'cancelado') return { label: 'cancelado', color: '#ef4444' };
@@ -694,6 +707,8 @@ export default function Caixa() {
   const dinheiroGaveta = dinheiroPorMoeda(data.open?.movements || [], uyuPorReal, Number(data.open?.initial || 0), Number(data.open?.initialUyu || 0));
   // câmbio usado só para mostrar quanto os pesos valem em reais na tela
   const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
+  // parte em pesos das vendas em dinheiro (o resto da forma "Dinheiro" é em reais)
+  const pesosVendas = data.open ? pesosDasVendas(data.open.movements) : 0;
 
   const printClose = (h: any) => {
     const t = registerTotals(h.movements || [], Number(h.initial || 0));
@@ -711,7 +726,7 @@ export default function Caixa() {
       initial: h.initial || 0, vendas, entradas, saidas, taxas, expected, totalExpected: t.total, informed, diff: informed - expected,
       byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
       trocosPix: t.trocosPix,
-      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, informedUyu: Number(h.informedUyu ?? h.closeMeta?.countedUyu ?? 0), uyuPorReal: rate,
+      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, dinheiroPesos: pesosDasVendas(h.movements || []), informedUyu: Number(h.informedUyu ?? h.closeMeta?.countedUyu ?? 0), uyuPorReal: rate,
       orderNumbers: (h as any).orderNumbers ?? turnoOrderNumbers,
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
       deliveryDayCount: snapDay ? snapDay.count : dayDelivery.count,
@@ -986,13 +1001,19 @@ export default function Caixa() {
                   const count = (methodSales[p.id] || []).length;
                   return (
                     <button key={p.id} type="button" onClick={() => setPayMethod(p.id)}
-                      title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} sem taxa${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
+                      title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} sem taxa${p.id === 'dinheiro' && pesosVendas > 0 ? ` (${BRL(Math.max(0, val - pesosVendas / cambio))} em reais + ${formatarPesoUruguaio(pesosVendas)} em pesos)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
                       className="rounded-xl p-3 text-center pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.97]"
                       style={{ background: `${p.color}08`, border: `1px solid ${p.color}20`, cursor: 'pointer' }}>
                       <Icon size={18} className="mx-auto mb-1.5" style={{ color: p.color }} />
                       <p className="text-[10px] font-bold text-gray-400">{p.label}</p>
                       <p className="text-sm font-black" style={{ color: p.color }}>{BRL(val)}</p>
-                      {fee > 0.005 ? (
+                      {p.id === 'dinheiro' && pesosVendas > 0 ? (
+                        // no dinheiro a soma mistura as duas moedas: mostra quanto
+                        // entrou em reais e quanto entrou em pesos
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#9ca3af' }}>
+                          {BRL(Math.max(0, val - pesosVendas / cambio))} + <span style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(pesosVendas)}</span>
+                        </p>
+                      ) : fee > 0.005 ? (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#d1d5db' }}>
                           com taxa <span className="font-black">{BRL(val + fee)}</span>
                         </p>
@@ -1147,7 +1168,7 @@ export default function Caixa() {
                 closedAt: now.toLocaleString('pt-BR'),
                 initial: data.open.initial, vendas: totals.vendas, entradas: totals.entradas,
                 saidas: totals.saidas + totals.trocosDinheiro, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
-                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, uyuPorReal, trocosPix: totals.trocosPix,
+                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, dinheiroPesos: pesosVendas, uyuPorReal, trocosPix: totals.trocosPix,
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
               });
