@@ -330,6 +330,8 @@ export function receiptText(o: {
   // troco devolvido pelo PIX (transferência): sai do PIX e o dinheiro fica na gaveta
   trocoPix?: number;
   type?: string; note?: string;
+  // pedido cancelado: a comanda sai com aviso grande (reimpressao/consulta)
+  cancelled?: boolean;
   width?: '58mm' | '80mm';
 }) {
   const cols = o.width === '58mm' ? 22 : 24;               // largura da comanda (fonte 2x)
@@ -435,6 +437,17 @@ export function receiptText(o: {
   out.push(c(o.date));
   out.push('='.repeat(cols));
 
+  // Pedido cancelado: aviso grande logo no topo, antes dos itens. Assim quem
+  // reimprime (ou encontra a via na cozinha) ve na hora que nao deve preparar
+  // nem entregar. Cabe tanto em 58mm (22 colunas) quanto em 80mm (24).
+  if (o.cancelled) {
+    out.push('*'.repeat(cols));
+    out.push(center('PEDIDO CANCELADO'));
+    out.push(center('NAO PREPARAR'));
+    out.push(center('NAO ENTREGAR'));
+    out.push('*'.repeat(cols));
+  }
+
   // cliente: o WhatsApp dele vem logo abaixo do nome (antes ficava depois do
   // entregador e parecia ser o numero do motoboy)
   wrapWords(`Cliente: ${o.customerName}`, '  ').forEach((l) => out.push(l));
@@ -498,7 +511,7 @@ export function receiptText(o: {
     }
   }
   out.push(line);
-  const bye = 'Obrigado pela preferencia!';
+  const bye = o.cancelled ? 'PEDIDO CANCELADO' : 'Obrigado pela preferencia!';
   if (bye.length <= cols) out.push(center(bye));
   else { out.push(center('Obrigado pela')); out.push(center('preferencia!')); }
   // numero do pedido em destaque, no rodape: a impressora termica reconhece esta

@@ -683,6 +683,7 @@ export default function Pedidos() {
       addressText: o.addressText, type: o.type, driverName: o.driver?.name, motoboy: (o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim(), changeFor: o.changeFor,
       trocoPix: Number(o.trocoPix) || 0,
       note: o.note || '',
+      cancelled: o.status === 'cancelado',
       width: '80mm' as const,
     };
     const isFirst = !o.printCount;
