@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText, absoluteUrl } from '@/lib/utils';
+import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText } from '@/lib/utils';
 import { printDanfe, compartilharDanfeImagem } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
@@ -54,8 +54,8 @@ function isOverdue(o: any): boolean {
 }
 
 // Mensagem pronta para o cliente, de acordo com o status atual do pedido.
-// O botão do WhatsApp abre a conversa já com o texto e o link de acompanhamento
-// (o atendente só revisa e envia).
+// O botão do WhatsApp abre a conversa já com o texto (o atendente só revisa e
+// envia). Vai só o status e um agradecimento, sem link de acompanhamento.
 function statusWhatsAppText(o: any): string {
   const firstName = String(o.customerName || '').trim().split(/\s+/)[0];
   const hour = new Date().getHours();
@@ -70,13 +70,13 @@ function statusWhatsAppText(o: any): string {
     preparo: `Seu pedido #${o.number} está sendo preparado agora.`,
     pronto: entrega ? `Pedido #${o.number} pronto! Já já sai para entrega.` : `Pedido #${o.number} pronto para retirada!`,
     entrega: `Pedido #${o.number} saiu para entrega. Já está a caminho!`,
-    concluido: `Pedido #${o.number} concluído. Obrigado pela preferência!`,
+    concluido: `Pedido #${o.number} concluído.`,
     cancelado: `Pedido #${o.number} cancelado. Se precisar, fale com a loja.`,
   };
-  const linhas = [hello, text[status] || `Atualização do pedido #${o.number}.`];
-  const link = absoluteUrl(o.trackUrl);
-  if (link) linhas.push(`Acompanhe seu pedido aqui:\n${link}`);
-  return linhas.join('\n\n');
+  const agradecimento = status === 'cancelado'
+    ? 'Qualquer dúvida, estamos à disposição.'
+    : 'Obrigado pela preferência!';
+  return [hello, text[status] || `Atualização do pedido #${o.number}.`, agradecimento].join('\n\n');
 }
 
 const PAYMENT_MAP: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
