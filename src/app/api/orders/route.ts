@@ -692,6 +692,10 @@ export async function PATCH(req: Request) {
   // Se a conclusão já manda a forma escolhida (fechamento de mesa), vale ela.
   const formaFinal = b.payment !== undefined ? String(b.payment) : String(prev.payment || '');
   const pagamentoEmAberto = formaFinal.includes('em_aberto');
+  // Arrastar o pedido de "Saiu pra entrega" de volta (Novos/Preparando/Pronto)
+  // desfaz o despacho: o pedido deixa de ser do motoboy e sai da rota dele.
+  const voltouDoDespacho = !!b.status && prev.status === 'entrega'
+    && ['novo', 'confirmado', 'preparo', 'pronto'].includes(String(b.status));
   if (b.status) {
     data.status = b.status;
     data.endedAt = (b.status === 'concluido' || b.status === 'cancelado') ? new Date() : null;
@@ -701,8 +705,16 @@ export async function PATCH(req: Request) {
       data.paidAt = new Date();
       if (prev.pixStatus === 'pending') data.pixStatus = 'approved';
     }
+    if (voltouDoDespacho && b.driverId === undefined) data.driverId = null;
   }
   if (b.driverId !== undefined) data.driverId = b.driverId;
+  // Limpar o motoboy de um pedido que já tinha saído também desfaz o despacho:
+  // sem entregador ele volta para "Pronto" (a não ser que o status venha junto).
+  const limpouDriver = b.driverId === null && b.status === undefined && prev.status === 'entrega';
+  if (limpouDriver) {
+    data.status = 'pronto';
+    data.endedAt = null;
+  }
   if (b.tableId !== undefined) data.tableId = b.tableId || null;
   if (b.customerName !== undefined) data.customerName = b.customerName;
   if (b.payment !== undefined) data.payment = b.payment;
@@ -775,6 +787,13 @@ export async function PATCH(req: Request) {
   }
   if (b.status === 'pronto')
     await prisma.notification.create({ data: { kind: 'pronto', text: `Pedido #${order.number} pronto` } });
+  // Desfez o despacho: apaga a hora de saída e a marcação de entregue do
+  // motoboy, senão a rota/histórico dele continua contando esse pedido.
+  if (voltouDoDespacho || limpouDriver) {
+    await prisma.setting
+      .deleteMany({ where: { key: { in: [`saiu:${b.id}`, `entregue:${b.id}`] } } })
+      .catch(() => {});
+  }
   // Tempo de entrega: guarda a hora em que o pedido saiu para entrega (Setting,
   // sem migração) e devolve quantos minutos levou ao marcar como entregue.
   const saiuKey = `saiu:${b.id}`;

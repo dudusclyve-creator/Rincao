@@ -445,7 +445,15 @@ export default function Entregas() {
       if (!res.ok) throw new Error();
       const driver = drivers.find((d: any) => d.id === driverId);
       setRouteStops((cur) => cur.map((s: any) => (
-        s.orderId === orderId ? { ...s, driverId: driverId || null, driverName: driver?.name || null } : s
+        s.orderId === orderId
+          ? {
+              ...s,
+              driverId: driverId || null,
+              driverName: driver?.name || null,
+              // sem motoboy o pedido volta para "pronto": não saiu mais para entrega
+              ...(driverId ? {} : { status: s.status === 'entrega' ? 'pronto' : s.status, saiuEm: null, entregueEm: null }),
+            }
+          : s
       )));
       showToast(driver ? `Pedido #${number} atribuído a ${driver.name}` : `Pedido #${number} sem motoboy`, 'success');
     } catch {
