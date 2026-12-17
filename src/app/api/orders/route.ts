@@ -696,6 +696,11 @@ export async function PATCH(req: Request) {
   // desfaz o despacho: o pedido deixa de ser do motoboy e sai da rota dele.
   const voltouDoDespacho = !!b.status && prev.status === 'entrega'
     && ['novo', 'confirmado', 'preparo', 'pronto'].includes(String(b.status));
+  // Reabrir um pedido concluído (botão Reverter) desfaz o "pago" automático da
+  // conclusão: o pedido volta a aceitar pagamento e o QR Code do PIX aparece
+  // de novo (a checagem do PIX é pelo paidAt).
+  const voltouDeConcluido = !!b.status && prev.status === 'concluido'
+    && !['concluido', 'cancelado'].includes(String(b.status));
   if (b.status) {
     data.status = b.status;
     data.endedAt = (b.status === 'concluido' || b.status === 'cancelado') ? new Date() : null;
@@ -704,6 +709,10 @@ export async function PATCH(req: Request) {
     if (b.status === 'concluido' && !prev.paidAt && !pagamentoEmAberto) {
       data.paidAt = new Date();
       if (prev.pixStatus === 'pending') data.pixStatus = 'approved';
+    }
+    if (voltouDeConcluido) {
+      data.paidAt = null;
+      if (prev.pixStatus === 'approved') data.pixStatus = 'pending';
     }
     if (voltouDoDespacho && b.driverId === undefined) data.driverId = null;
   }
