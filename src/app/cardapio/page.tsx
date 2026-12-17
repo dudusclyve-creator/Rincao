@@ -1219,7 +1219,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
         setPixStatus('error');
         return;
       }
-      setPix({ order, qr: r.payload, total: r.total, static: true });
+      setPix({ order, qr: r.payload, total: r.total, key: r.key, static: true });
     } catch {
       setPix({ order, error: 'Sem conexão para gerar o PIX.', static: true });
       setPixStatus('error');
@@ -1266,7 +1266,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
     setTimeout(() => setPixCodeCopied(false), 2000);
   };
   const copyPixKey = async () => {
-    const key = String(restaurant.pixKey || '');
+    const key = String(pix?.key || restaurant.pixKey || '');
     try {
       await navigator.clipboard.writeText(key);
     } catch {
@@ -1366,68 +1366,83 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   if (pix && !done) {
     const expired = pixStatus === 'expired';
     const failed = pixStatus === 'error';
+    const pixKey = String(pix.key || restaurant.pixKey || '').trim();
     return (
-      <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm">
-        <div className="rounded-2xl p-6 max-w-md w-full" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.12)' }}>
-          <div className="text-center">
-            <div className="w-12 h-12 rounded-full flex items-center justify-center text-xl mx-auto" style={{ background: expired || failed ? '#fef2f2' : '#ecfdf5' }}>
-              {expired || failed ? <AlertTriangle size={22} className="text-red-500" /> : <Smartphone size={22} className="text-green-600" />}
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(5, 46, 26, 0.72)', backdropFilter: 'blur(6px)' }}>
+        <div className="rounded-3xl max-w-md w-full overflow-hidden" style={{ background: '#0b5132', color: '#eafaf1', boxShadow: '0 30px 80px rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.14)' }}>
+          <div className="px-6 pt-6 pb-5 text-center">
+            <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto" style={{ background: 'rgba(255,255,255,0.14)' }}>
+              {expired || failed ? <AlertTriangle size={22} style={{ color: '#fecaca' }} /> : <Smartphone size={22} style={{ color: '#bbf7d0' }} />}
             </div>
-            <h2 className="text-lg font-bold text-gray-900 mt-2">Pedido #{pix.order?.number} — PIX</h2>
-            <p className="text-[11px] text-gray-400 mt-0.5">
+            <h2 className="text-lg font-bold text-white mt-2">Pedido #{pix.order?.number} — PIX</h2>
+            <p className="text-[11px] mt-0.5" style={{ color: '#a7d7bb' }}>
               {isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada no local' : 'Consumo no local'} • {pix.static ? 'pague com PIX' : 'pagamento automático'}
             </p>
-            <p className="text-2xl font-black text-gray-900 mt-3">{formatarMoeda(Number(pix.total || pix.order?.total || 0), 'BRL')}</p>
+            <p className="text-[10px] font-bold tracking-[0.18em] mt-4" style={{ color: '#a7d7bb' }}>VALOR A PAGAR</p>
+            <p className="text-3xl font-black text-white mt-1">{formatarMoeda(Number(pix.total || pix.order?.total || 0), 'BRL')}</p>
           </div>
 
-          {failed ? (
-            <div className="mt-4 rounded-xl p-3 text-center" style={{ background: '#fef2f2' }}>
-              <p className="text-[11px] font-bold" style={{ color: '#dc2626' }}>{String(pix.error || 'Não foi possível gerar o PIX.')}</p>
-              {pix.static && restaurant.pixKey && (
-                <div className="mt-2 flex items-center justify-center gap-2">
-                  <p className="text-[11px] text-gray-600">Chave PIX: <b className="text-gray-800">{restaurant.pixKey}</b></p>
-                  <button onClick={copyPixKey} className="text-[10px] font-bold px-2 py-1 rounded-md" style={pixCopied ? { background: '#16a34a', color: '#fff' } : { background: '#e5e7eb', color: '#374151' }}>{pixCopied ? <Check size={13} /> : <ClipboardCopy size={13} />}</button>
-                </div>
-              )}
-              <button onClick={() => (pix.static ? startStaticPix(pix.order) : startPix(pix.order))} disabled={pixLoading} className="mt-2 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#dc2626', color: '#fff' }}>{pixLoading ? 'Gerando...' : 'Tentar de novo'}</button>
-              <button onClick={() => setDone({ ...pix.order })} className="block mx-auto mt-2 text-[10px] underline text-gray-500">Continuar sem o QR</button>
-            </div>
-          ) : expired ? (
-            <div className="mt-4 rounded-xl p-3 text-center" style={{ background: '#fffbeb' }}>
-              <p className="text-[11px] font-bold" style={{ color: '#b45309' }}>O QR expirou. Gere um novo para pagar.</p>
-              <button onClick={() => startPix(pix.order)} disabled={pixLoading} className="mt-2 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#b45309', color: '#fff' }}>{pixLoading ? 'Gerando...' : 'Gerar novo QR'}</button>
-            </div>
-          ) : (
-            <>
-              <div className="flex justify-center mt-4">
-                <PixQr value={pix.qr} image={pix.qrImage} size={200} />
+          <div className="px-6 pb-6">
+            {failed ? (
+              <div className="rounded-2xl p-4 text-center" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <p className="text-[11px] font-bold" style={{ color: '#fecaca' }}>{String(pix.error || 'Não foi possível gerar o PIX.')}</p>
+                {pix.static && pixKey && (
+                  <div className="mt-2.5 flex items-center justify-center gap-2">
+                    <p className="text-[11px]" style={{ color: '#c7e7d5' }}>Chave PIX: <b className="text-white">{pixKey}</b></p>
+                    <button onClick={copyPixKey} className="text-[10px] font-bold px-2 py-1 rounded-md" style={pixCopied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.16)', color: '#eafaf1' }}>{pixCopied ? <Check size={13} /> : <ClipboardCopy size={13} />}</button>
+                  </div>
+                )}
+                <button onClick={() => (pix.static ? startStaticPix(pix.order) : startPix(pix.order))} disabled={pixLoading} className="mt-3 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#fca5a5', color: '#7f1d1d' }}>{pixLoading ? 'Gerando...' : 'Tentar de novo'}</button>
+                <button onClick={() => setDone({ ...pix.order })} className="block mx-auto mt-2 text-[10px] underline" style={{ color: '#a7d7bb' }}>Continuar sem o QR</button>
               </div>
-              <button onClick={copyPixCode} className="w-full mt-3 rounded-xl py-2.5 text-xs font-bold transition-all" style={pixCodeCopied ? { background: '#16a34a', color: '#fff' } : { background: '#f3f4f6', color: '#374151' }}>
-                {pixCodeCopied ? <span className="inline-flex items-center justify-center gap-1.5"><Check size={13} /> Código copiado</span> : <span className="inline-flex items-center justify-center gap-1.5"><ClipboardCopy size={13} /> Copiar código PIX (copia e cola)</span>}
-              </button>
-              {pix.static ? (
-                <>
-                  <div className="mt-3 rounded-xl p-3 text-center" style={{ background: '#ecfdf5' }}>
-                    <p className="text-[11px] font-bold" style={{ color: '#166534' }}>Pague pelo app do banco e guarde o comprovante.</p>
-                    <p className="text-[10px] text-gray-500 mt-1">O pedido já foi enviado para a loja. Ela confere o PIX e começa a preparar.</p>
-                  </div>
-                  <button onClick={() => setDone({ ...pix.order })} className="w-full mt-3 rounded-xl py-3 font-bold text-white text-xs transition-all hover:shadow-lg active:scale-[0.98]" style={{ background: WA_GREEN }}>Já paguei — ver resumo do pedido</button>
-                </>
-              ) : (
-                <>
-                  <div className="mt-3 flex items-center justify-center gap-2">
-                    <span className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#16a34a', borderTopColor: 'transparent' }} />
-                    <p className="text-[11px] font-bold" style={{ color: '#16a34a' }}>Aguardando confirmação do banco...</p>
-                  </div>
-                  <p className="text-[10px] text-center text-gray-400 mt-1.5">
-                    A confirmação é automática — pode deixar esta tela aberta. {pix.expiresAt ? `Expira às ${new Date(pix.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : ''}
-                  </p>
-                </>
-              )}
-            </>
-          )}
+            ) : expired ? (
+              <div className="rounded-2xl p-4 text-center" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <p className="text-[11px] font-bold" style={{ color: '#fde68a' }}>O QR expirou. Gere um novo para pagar.</p>
+                <button onClick={() => startPix(pix.order)} disabled={pixLoading} className="mt-3 text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ background: '#fde68a', color: '#78350f' }}>{pixLoading ? 'Gerando...' : 'Gerar novo QR'}</button>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-2xl bg-white p-4 flex justify-center" style={{ boxShadow: '0 12px 30px rgba(0,0,0,0.18)' }}>
+                  <PixQr value={pix.qr} image={pix.qrImage} size={200} />
+                </div>
 
-          <button onClick={() => { onClose?.(); }} className="w-full text-[11px] mt-3 text-gray-400 hover:text-gray-600 transition-colors">Fechar</button>
+                {pix.static && pixKey && (
+                  <div className="mt-3 rounded-2xl px-3.5 py-3" style={{ background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.16)' }}>
+                    <p className="text-[9px] font-bold tracking-[0.16em]" style={{ color: '#a7d7bb' }}>CHAVE PIX</p>
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      <p className="text-xs font-bold text-white break-all">{pixKey}</p>
+                      <button onClick={copyPixKey} className="shrink-0 flex items-center gap-1 text-[10px] font-bold px-2.5 py-1.5 rounded-lg transition-all" style={pixCopied ? { background: '#16a34a', color: '#ffffff' } : { background: 'rgba(255,255,255,0.18)', color: '#eafaf1' }}>
+                        {pixCopied ? <span className="inline-flex items-center gap-1"><Check size={12} /> Copiada</span> : <span className="inline-flex items-center gap-1"><ClipboardCopy size={12} /> Copiar</span>}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button onClick={copyPixCode} className="w-full mt-3 rounded-xl py-2.5 text-xs font-bold transition-all" style={pixCodeCopied ? { background: '#16a34a', color: '#fff' } : { background: 'rgba(255,255,255,0.16)', color: '#eafaf1', border: '1px solid rgba(255,255,255,0.18)' }}>
+                  {pixCodeCopied ? <span className="inline-flex items-center justify-center gap-1.5"><Check size={13} /> Código copiado</span> : <span className="inline-flex items-center justify-center gap-1.5"><ClipboardCopy size={13} /> Copiar código PIX (copia e cola)</span>}
+                </button>
+
+                {pix.static ? (
+                  <>
+                    <p className="text-[10px] text-center mt-3" style={{ color: '#a7d7bb' }}>Pague pelo app do banco e guarde o comprovante. O pedido já foi enviado para a loja.</p>
+                    <button onClick={() => setDone({ ...pix.order })} className="w-full mt-3 rounded-xl py-3 font-bold text-xs transition-all hover:shadow-lg active:scale-[0.98]" style={{ background: '#ffffff', color: '#0b5132' }}>Já paguei — ver resumo do pedido</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-3 flex items-center justify-center gap-2">
+                      <span className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: '#bbf7d0', borderTopColor: 'transparent' }} />
+                      <p className="text-[11px] font-bold" style={{ color: '#bbf7d0' }}>Aguardando confirmação do banco...</p>
+                    </div>
+                    <p className="text-[10px] text-center mt-1.5" style={{ color: '#a7d7bb' }}>
+                      A confirmação é automática — pode deixar esta tela aberta. {pix.expiresAt ? `Expira às ${new Date(pix.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : ''}
+                    </p>
+                  </>
+                )}
+              </>
+            )}
+
+            <button onClick={() => { onClose?.(); }} className="w-full text-[11px] mt-3 transition-colors" style={{ color: '#a7d7bb' }}>Fechar</button>
+          </div>
         </div>
       </div>
     );
@@ -1596,22 +1611,8 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
                 <div className="flex items-start gap-2">
                   <Smartphone size={16} className="text-green-700" />
                   <p className="text-[11px] leading-snug" style={{ color: '#166534' }}>
-                    <b>PIX:</b> ao finalizar, aparece o QR Code com o valor total do pedido para pagar no app do seu banco.
+                    <b>PIX:</b> a chave e o QR Code com o valor total do pedido só aparecem depois que você finalizar o pedido. Aí é só pagar no app do seu banco.
                   </p>
-                </div>
-              )}
-              {restaurant.pixKey && !isMesa && (
-                <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-gray-200">
-                  <p className="text-[10px] text-gray-500">Chave PIX: <b className="text-gray-700">{restaurant.pixKey}</b></p>
-                  <button
-                    onClick={copyPixKey}
-                    className="shrink-0 flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg transition-all"
-                    style={pixCopied
-                      ? { background: '#16a34a', color: '#ffffff' }
-                      : { background: '#e5e7eb', color: '#374151' }}
-                  >
-                    {pixCopied ? <span className="inline-flex items-center gap-1"><Check size={12} /> Copiado</span> : <span className="inline-flex items-center gap-1"><ClipboardCopy size={12} /> Copiar</span>}
-                  </button>
                 </div>
               )}
             </div>
