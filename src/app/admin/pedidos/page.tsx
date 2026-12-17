@@ -4,7 +4,7 @@ import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, 
 import { printDanfe, compartilharDanfeImagem } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import { ItemCard } from '@/components/ItemCard';
-import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send } from 'lucide-react';
+import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send, Undo2 } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
 import { MarkPaidModal } from '@/components/MarkPaidModal';
 import { PageLoading } from '@/components/PageLoading';
@@ -156,7 +156,7 @@ function trocoDoPedido(o: any) {
   return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
 }
 
-function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onMenu, onTrocoPix, onSendDriver, onShareWhats, draggable, onDragStart, onDragEnd }: any) {
+function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onUnpay, onMenu, onTrocoPix, onSendDriver, onShareWhats, draggable, onDragStart, onDragEnd }: any) {
   const orderType = getOrderType(o);
   // ponto exato salvo na observação ("GPS lat,lng") e observação sem o GPS
   const orderCoords = coordsFromNote(o.note);
@@ -435,6 +435,11 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
             <QrCode size={13} />
           </button>
         )}
+        {o.paidAt && (
+          <button title="Desfazer pagamento (volta a ficar em aberto)" onClick={(e) => { e.stopPropagation(); onUnpay?.(o); }} className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(245,158,11,0.15)', color: '#f59e0b' }}>
+            <Undo2 size={13} />
+          </button>
+        )}
         <button title="Duplicar pedido" onClick={(e) => { e.stopPropagation(); onDup(o); }} className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>
           <Copy size={13} />
         </button>
@@ -491,6 +496,7 @@ export default function Pedidos() {
   const [editOrder, setEditOrder] = useState<any | null>(null);
   const [pixCharge, setPixCharge] = useState<any | null>(null);
   const [markPaidOrder, setMarkPaidOrder] = useState<any | null>(null);
+  const [undoPaidOrder, setUndoPaidOrder] = useState<any | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ o: any; x: number; y: number } | null>(null);
   const [editItems, setEditItems] = useState<any[]>([]);
   const [editForm, setEditForm] = useState<any>({});
@@ -831,6 +837,18 @@ export default function Pedidos() {
     load(true);
   };
 
+  const undoPaid = async (o: any) => {
+    const r = await fetch('/api/orders/paid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: o.id, undo: true }),
+    }).then((x) => x.json()).catch(() => null);
+    if (!r || r.error) { showToast(r?.error || 'Nao foi possivel desfazer o pagamento', 'error', 6000); return; }
+    setUndoPaidOrder(null);
+    showToast(r.alreadyUnpaid ? `Pedido #${o.number} ja estava em aberto` : `Pagamento do pedido #${o.number} desfeito`, 'success');
+    load(true);
+  };
+
   // clique direito no card: acoes rapidas (marcar como pago, gerar QR PIX...)
   const openMenu = (o: any, x: number, y: number) => {
     const w = 224, h = 236;
@@ -991,7 +1009,7 @@ export default function Pedidos() {
               {col.orders.map((o) => (
                 <OrderCard
                   key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder}
-                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats}
+                  onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onUnpay={setUndoPaidOrder} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats}
                   draggable onDragStart={setDragId} onDragEnd={() => { setDragId(null); setDragOverCol(null); }}
                 />
               ))}
@@ -1031,7 +1049,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {concluidos.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {concluidos.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onUnpay={setUndoPaidOrder} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
               ))}
             </div>
           </div>
@@ -1045,7 +1063,7 @@ export default function Pedidos() {
             <div className="px-4 pb-4 space-y-2.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
               {cancelados.length === 0 && <p className="text-[11px] py-4 text-center" style={{ color: '#8a7a6a' }}>Nenhum</p>}
               {cancelados.map((o) => (
-                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
+                <OrderCard key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder} onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onUnpay={setUndoPaidOrder} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats} draggable={false} />
               ))}
             </div>
           </div>
@@ -1580,6 +1598,23 @@ export default function Pedidos() {
 
       {pixCharge && <PixChargeModal charge={pixCharge} onConfirmed={pixConfirmed} onClose={() => setPixCharge(null)} />}
       {markPaidOrder && <MarkPaidModal order={markPaidOrder} onDone={paidDone} onClose={() => setMarkPaidOrder(null)} />}
+      {undoPaidOrder && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)' }} onClick={() => setUndoPaidOrder(null)}>
+          <div className="w-full max-w-sm rounded-2xl p-5" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2">
+              <Undo2 size={16} color="#fbbf24" />
+              <h3 className="font-black text-base text-white">Desfazer pagamento</h3>
+            </div>
+            <p className="text-[12px] mt-2" style={{ color: '#b8b0c0' }}>
+              O pedido <b className="text-white">#{undoPaidOrder.number}</b> volta a ficar em aberto (sem o selo PAGO), o QR do PIX pode ser gerado de novo e a venda sai do caixa aberto.
+            </p>
+            <div className="flex gap-2 mt-4">
+              <button onClick={() => setUndoPaidOrder(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.08)', color: '#e5e7eb' }}>Voltar</button>
+              <button onClick={() => { void undoPaid(undoPaidOrder); }} className="flex-1 py-2.5 rounded-xl text-xs font-black text-white" style={{ background: '#b45309' }}>Desfazer pagamento</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {ctxMenu && (() => {
         const o = ctxMenu.o;
@@ -1593,6 +1628,12 @@ export default function Pedidos() {
                 <button onClick={() => { setMarkPaidOrder(o); setCtxMenu(null); }}
                   className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
                   <CheckCircle2 size={12} color="#4ade80" /> Marcar como pago
+                </button>
+              )}
+              {o.paidAt && (
+                <button onClick={() => { setUndoPaidOrder(o); setCtxMenu(null); }}
+                  className="w-full text-left px-3 py-2 text-[11px] font-bold text-white hover:bg-white/10 flex items-center gap-2">
+                  <Undo2 size={12} color="#fbbf24" /> Desfazer pagamento
                 </button>
               )}
               {canPix && (

@@ -24,6 +24,15 @@ export type MarkPaidResult = {
   status?: number;
 };
 
+export type UnmarkPaidResult = {
+  ok: boolean;
+  alreadyUnpaid?: boolean;
+  number?: number;
+  removed?: number;
+  error?: string;
+  status?: number;
+};
+
 function saleValue(order: any) {
   return Math.round(Math.max(0, Number(order.subtotal || 0) + Number(order.deliveryFee || 0) - Number(order.discount || 0)) * 100) / 100;
 }
@@ -172,6 +181,56 @@ export async function markOrderPaid(orderId: string, rawMethod: string, rawMoeda
   }
 
   return { ok: true, amount, number: order.number, method: pay };
+}
+
+// Desfaz o pagamento confirmado na mao: o pedido volta a ficar em aberto
+// (sem paidAt), o botao/QR do PIX aparece de novo e a venda sai do caixa
+// aberto. Se a venda ja entrou em um caixa fechado, nao mexe no fechamento.
+export async function unmarkOrderPaid(orderId: string): Promise<UnmarkPaidResult> {
+  const order = await prisma.order.findUnique({ where: { id: orderId } }).catch(() => null);
+  if (!order) return { ok: false, error: 'Pedido nao encontrado', status: 404 };
+  if (!order.paidAt) return { ok: true, alreadyUnpaid: true, number: order.number };
+
+  const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+  const emCaixaFechado = await prisma.cashMovement.findFirst({
+    where: { orderId: order.id, kind: 'venda', ...(open?.id ? { registerId: { not: open.id } } : {}) },
+    select: { id: true },
+  }).catch(() => null);
+  if (emCaixaFechado) {
+    return { ok: false, error: 'A venda deste pedido ja entrou em um caixa fechado — nao e possivel desfazer o pagamento.', status: 400 };
+  }
+
+  const tinhaPix = String(order.payment || '').split(',').some((p) => p.split(':')[0].trim() === 'pix');
+  const reabrirPix = order.pixStatus === 'approved' || tinhaPix;
+  let removed = 0;
+  let done = false;
+  await prisma.$transaction(async (tx) => {
+    const upd = await tx.order.updateMany({
+      where: { id: order.id, paidAt: { not: null } },
+      data: {
+        paidAt: null,
+        ...(reabrirPix ? { pixStatus: 'pending' } : {}),
+        pixQr: null,
+        pixQrImage: null,
+        pixExpiresAt: null,
+        ...(order.pixPaymentId ? { pixPaymentId: null } : {}),
+      },
+    });
+    if (!upd.count) return;
+    done = true;
+    if (open?.id) {
+      const del = await tx.cashMovement.deleteMany({
+        where: { orderId: order.id, registerId: open.id, kind: { in: ['venda', 'troco'] } },
+      });
+      removed = del.count;
+    }
+    await tx.notification.create({
+      data: { kind: 'pagamento', text: `Pagamento desfeito manualmente — Pedido #${order.number}` },
+    });
+  });
+
+  if (!done) return { ok: true, alreadyUnpaid: true, number: order.number };
+  return { ok: true, number: order.number, removed };
 }
 
 export function methodLabel(m: string) {

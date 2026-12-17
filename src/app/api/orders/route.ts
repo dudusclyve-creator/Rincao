@@ -750,6 +750,13 @@ export async function PATCH(req: Request) {
     await prisma.payment.createMany({ data: parts.map((p) => ({ orderId: order.id, method: p.method, amount: p.amount })) });
   }
 
+  // Reabrir um concluido tambem tira a venda do caixa aberto (o pedido voltou
+  // a ficar em aberto; ao receber/concluir de novo a venda e lancada outra vez).
+  if (voltouDeConcluido) {
+    const openReg = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, orderBy: { openedAt: 'desc' } });
+    if (openReg) await prisma.cashMovement.deleteMany({ where: { orderId: order.id, registerId: openReg.id, kind: 'venda' } });
+  }
+
   // caixa: concluir garante a venda; trocar a forma de pagamento atualiza o movimento
   const concluindo = b.status === 'concluido' && prev.status !== 'concluido';
   if ((b.status === 'concluido' || b.payment !== undefined) && b.status !== 'cancelado') {
