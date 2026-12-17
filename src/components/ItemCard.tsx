@@ -24,7 +24,7 @@ export function ItemCard({ qty, name, unitPrice = 0, addons = [], note, total, c
       {(addons.length > 0 || note) ? (
         <div className="mt-1 ml-6 space-y-0.5">
           {addons.map((a: Addon, i: number) => (
-            <p key={i} className="text-xs text-gray-400">+ {a.name}{a.price ? ` ${BRL(a.price * (a.qty || 1))}` : ''}</p>
+            <p key={i} className="text-xs text-gray-400">+ {(a.qty || 1) > 1 ? `${a.qty}x ` : ''}{a.name}{a.price ? ` ${BRL(a.price * (a.qty || 1))}` : ''}</p>
           ))}
           {note ? <p className="text-xs italic" style={{ color: '#d4a574' }}>obs: {note}</p> : null}
         </div>

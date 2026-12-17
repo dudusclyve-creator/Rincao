@@ -4,6 +4,7 @@ import { BRL, playDropSound, showToast, norm } from '@/lib/utils';
 import { useScrollRail } from '@/lib/useScrollRail';
 import { ItemCard } from '@/components/ItemCard';
 import { PageLoading } from '@/components/PageLoading';
+import { addonMax, stepAddon } from '@/lib/addons';
 import QRCode from 'qrcode';
 import {
   Users, Plus, Minus, X, Search, ArrowRightLeft, Receipt,
@@ -90,21 +91,29 @@ function ProductModal({ product, onClose, onAdd }: { product: any; onClose: () =
   const price = product.promoPrice ?? product.price;
 
   const toggle = (g: any, a: any) => {
+    const max = addonMax(g);
     const cur = sel[g.id] || [];
     const has = cur.find((x) => x.name === a.name);
-    let next: { name: string; price: number; qty: number }[];
-    if (has) next = cur.filter((x) => x.name !== a.name);
-    else {
-      if (cur.reduce((s, x) => s + (x.qty || 1), 0) + 1 > g.maxSel) return;
-      next = [...cur, { name: a.name, price: a.price, qty: 1 }];
+    // Grupo de escolha unica continua alternando; nos demais, clicar no
+    // adicional ja marcado soma mais uma unidade (ex.: 2x Bacon).
+    if (max <= 1 && has) {
+      setSel({ ...sel, [g.id]: cur.filter((x) => x.name !== a.name) });
+      return;
     }
-    setSel({ ...sel, [g.id]: next });
+    const r = stepAddon(cur, g, a, 1);
+    if (r.blocked) { showToast(`Máximo de ${max} em "${g.name}"`, 'warning'); return; }
+    setSel({ ...sel, [g.id]: r.next });
+  };
+
+  const dec = (g: any, a: any) => {
+    const r = stepAddon(sel[g.id] || [], g, a, -1);
+    setSel({ ...sel, [g.id]: r.next });
   };
 
   const valid = groups.every((g: any) => {
     const n = (sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0);
     const minSel = g.minSel ?? 0;
-    const maxSel = g.maxSel ?? 99;
+    const maxSel = addonMax(g);
     if (g.required && n < Math.max(1, minSel)) return false;
     return n <= maxSel;
   });
@@ -129,27 +138,45 @@ function ProductModal({ product, onClose, onAdd }: { product: any; onClose: () =
           </div>
         </div>
         <div className="p-4">
-          {groups.map((g: any) => (
-            <div key={g.id} className="mt-3 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <p className="text-xs font-bold text-white">{g.name} {g.required && <span className="text-rose-400">*obrigatório</span>} <span className="text-gray-500">({(sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0)}/{g.maxSel})</span></p>
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {g.addons?.filter((a: any) => a.active).map((a: any) => {
-                  const on = (sel[g.id] || []).some((x: any) => x.name === a.name);
-                  return (
-                    <button key={a.id} onClick={() => toggle(g, a)}
-                      className="flex justify-between items-center rounded-xl px-3 py-2 text-[11px] pdv-btn-hover"
-                      style={on
-                        ? { background: 'rgba(225,29,72,0.2)', border: '1px solid rgba(225,29,72,0.4)', color: '#fb7185' }
-                        : { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: '#9ca3af' }
-                      }>
-                      <span className="font-medium">{a.name}</span>
-                      <span className="font-bold text-[10px]">{a.price ? '+' + BRL(a.price) : 'grátis'}</span>
-                    </button>
-                  );
-                })}
+          {groups.map((g: any) => {
+            const max = addonMax(g);
+            const count = (sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0);
+            return (
+              <div key={g.id} className="mt-3 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                <p className="text-xs font-bold text-white">{g.name} {g.required && <span className="text-rose-400">*obrigatório</span>} <span className="text-gray-500">({count}/{max})</span></p>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {g.addons?.filter((a: any) => a.active).map((a: any) => {
+                    const chosen = (sel[g.id] || []).find((x: any) => x.name === a.name);
+                    const on = !!chosen;
+                    const qty = chosen?.qty || 1;
+                    return (
+                      <div key={a.id} className="rounded-xl pdv-btn-hover"
+                        style={on
+                          ? { background: 'rgba(225,29,72,0.2)', border: '1px solid rgba(225,29,72,0.4)', color: '#fb7185' }
+                          : { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: '#9ca3af' }
+                        }>
+                        <button type="button" onClick={() => toggle(g, a)} className="w-full flex justify-between items-center gap-1 px-3 py-2 text-[11px] text-left" title={on && max > 1 ? 'Adicionar mais uma unidade' : undefined}>
+                          <span className="font-medium leading-tight">{a.name}</span>
+                          <span className="font-bold text-[10px] shrink-0">{a.price ? '+' + BRL(a.price) : 'grátis'}</span>
+                        </button>
+                        {on && max > 1 && (
+                          <div className="flex items-center justify-center gap-2 px-3 pb-2">
+                            <button type="button" aria-label={`Tirar uma unidade de ${a.name}`} onClick={() => dec(g, a)} className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.12)', color: '#fecdd3' }}>
+                              <Minus size={11} />
+                            </button>
+                            <span className="min-w-[1.25rem] text-center text-[11px] font-black tabular-nums">{qty}</span>
+                            <button type="button" aria-label={`Adicionar mais uma unidade de ${a.name}`} onClick={() => toggle(g, a)} className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.12)', color: '#fecdd3' }}>
+                              <Plus size={11} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <input className="w-full rounded-xl px-3 py-2.5 text-xs mt-3 outline-none transition-all duration-200"
             style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }}
             placeholder="Observação neste item" value={note} onChange={(e) => setNote(e.target.value)} />

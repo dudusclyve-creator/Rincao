@@ -8,6 +8,7 @@ import { PixQr } from '@/components/PixQr';
 import { MoedaProvider, useMoeda, formatarMoeda } from '@/lib/moeda';
 import MoedaSelector from '@/components/MoedaSelector';
 import { notaComMoeda } from '@/lib/moeda-nota';
+import { addonMax, stepAddon } from '@/lib/addons';
 import {
   Star, Heart, Search, RotateCcw, Utensils, Sparkles, Flame, Snowflake, MapPin,
   AlertTriangle, Bike, Footprints, ClipboardList, Smartphone, Banknote,
@@ -543,7 +544,7 @@ function CardapioPageInner() {
                           {i.addons.length > 0 && (
                             <div className="mt-0.5">
                               {i.addons.map((a: CartAddon, k: number) => (
-                                <p key={k} className="text-[9px]" style={{ color: '#b8906a' }}>+ {titleCase(a.name)}{a.qty && a.qty > 1 ? ` (${a.qty}x)` : ''}</p>
+                                <p key={k} className="text-[9px]" style={{ color: '#b8906a' }}>+ {a.qty && a.qty > 1 ? `${a.qty}x ` : ''}{titleCase(a.name)}</p>
                               ))}
                             </div>
                           )}
@@ -748,15 +749,23 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
   const price = product.promoPrice ?? product.price;
 
   const toggle = (g: any, a: any) => {
+    const max = addonMax(g);
     const cur = sel[g.id] || [];
     const has = cur.find((x) => x.name === a.name);
-    let next: CartAddon[];
-    if (has) next = cur.filter((x) => x.name !== a.name);
-    else {
-      if (cur.reduce((s, x) => s + (x.qty || 1), 0) + 1 > g.maxSel) { showToast(`Máximo de ${g.maxSel} em "${titleCase(g.name)}"`, 'warning'); return; }
-      next = [...cur, { name: a.name, price: a.price, qty: 1 }];
+    // Grupo de escolha unica continua alternando; nos demais, clicar no
+    // adicional ja marcado soma mais uma unidade (ex.: 2x Bacon).
+    if (max <= 1 && has) {
+      setSel({ ...sel, [g.id]: cur.filter((x) => x.name !== a.name) });
+      return;
     }
-    setSel({ ...sel, [g.id]: next });
+    const r = stepAddon(cur, g, a, 1);
+    if (r.blocked) { showToast(`Máximo de ${max} em "${titleCase(g.name)}"`, 'warning'); return; }
+    setSel({ ...sel, [g.id]: r.next });
+  };
+
+  const dec = (g: any, a: any) => {
+    const r = stepAddon(sel[g.id] || [], g, a, -1);
+    setSel({ ...sel, [g.id]: r.next });
   };
 
   const valid = groups.every((g: any) => {
@@ -799,21 +808,33 @@ function ProductModal({ product, onClose, onAdded, allProducts, isOpen }: any) {
             </div>
 
             {groups.map((g: any) => {
+              const max = addonMax(g);
               const count = (sel[g.id] || []).reduce((s: number, x: any) => s + (x.qty || 1), 0);
               return (
                 <div key={g.id} className="mt-4 rounded-xl overflow-hidden" style={{ background: '#f8f1e9', border: '1px solid #e6d6c4' }}>
                   <div className="flex items-center flex-wrap gap-1.5 px-3.5 pt-3">
                     <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#6b3a1f' }}>{titleCase(g.name)}</p>
-                    <span className="rounded px-1.5 py-0.5 text-[9px] font-black tabular-nums" style={{ background: count > 0 ? '#6b3a1f' : '#ecdfd0', color: count > 0 ? '#fff' : '#8b5e3a' }}>{count}/{g.maxSel}</span>
+                    <span className="rounded px-1.5 py-0.5 text-[9px] font-black tabular-nums" style={{ background: count > 0 ? '#6b3a1f' : '#ecdfd0', color: count > 0 ? '#fff' : '#8b5e3a' }}>{count}/{max}</span>
                     {g.required && <span className="rounded px-1.5 py-0.5 text-[9px] font-black" style={{ background: '#fde8e8', color: '#b91c1c' }}>OBRIGATÓRIO</span>}
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 p-3.5 pt-2.5">
                     {g.addons?.filter((a: any) => a.active).map((a: any) => {
-                      const on = (sel[g.id] || []).some((x) => x.name === a.name);
+                      const chosen = (sel[g.id] || []).find((x) => x.name === a.name);
+                      const on = !!chosen;
+                      const qty = chosen?.qty || 1;
                       return (
-                        <button key={a.id} onClick={() => toggle(g, a)} className="flex justify-between items-center gap-2 border-2 rounded-xl px-3 py-2.5 text-[11px] transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer" style={on ? { borderColor: '#6b3a1f', background: 'linear-gradient(135deg, #6b3a1f, #8b5e3a)', color: '#fff', boxShadow: '0 4px 14px rgba(107,58,31,0.25)' } : { borderColor: '#ddcbb7', background: '#ffffff', color: '#4a3222', boxShadow: '0 1px 2px rgba(107,58,31,0.06)' }}>
-                          <span className="font-semibold leading-tight">{titleCase(a.name)}</span><span className="font-bold text-[10px] whitespace-nowrap" style={{ color: on ? 'rgba(255,255,255,0.85)' : '#8b5e3a' }}>{a.price ? '+' + fmt(a.price) : 'grátis'}</span>
-                        </button>
+                        <div key={a.id} className="border-2 rounded-xl text-[11px] transition-all duration-200 hover:shadow-md" style={on ? { borderColor: '#6b3a1f', background: 'linear-gradient(135deg, #6b3a1f, #8b5e3a)', color: '#fff', boxShadow: '0 4px 14px rgba(107,58,31,0.25)' } : { borderColor: '#ddcbb7', background: '#ffffff', color: '#4a3222', boxShadow: '0 1px 2px rgba(107,58,31,0.06)' }}>
+                          <button type="button" onClick={() => toggle(g, a)} className="w-full flex justify-between items-center gap-2 px-3 py-2.5 text-left active:scale-[0.98] cursor-pointer" title={on && max > 1 ? 'Adicionar mais uma unidade' : undefined}>
+                            <span className="font-semibold leading-tight">{titleCase(a.name)}</span><span className="font-bold text-[10px] whitespace-nowrap" style={{ color: on ? 'rgba(255,255,255,0.85)' : '#8b5e3a' }}>{a.price ? '+' + fmt(a.price) : 'grátis'}</span>
+                          </button>
+                          {on && max > 1 && (
+                            <div className="flex items-center justify-center gap-2.5 px-3 pb-2.5" style={{ color: '#fff' }}>
+                              <button type="button" aria-label={`Tirar uma unidade de ${titleCase(a.name)}`} onClick={() => dec(g, a)} className="w-6 h-6 rounded-lg flex items-center justify-center text-sm font-black leading-none" style={{ background: 'rgba(255,255,255,0.2)' }}>−</button>
+                              <span className="min-w-[1.25rem] text-center text-[11px] font-black tabular-nums">{qty}</span>
+                              <button type="button" aria-label={`Adicionar mais uma unidade de ${titleCase(a.name)}`} onClick={() => toggle(g, a)} className="w-6 h-6 rounded-lg flex items-center justify-center text-sm font-black leading-none" style={{ background: 'rgba(255,255,255,0.2)' }}>+</button>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

@@ -208,7 +208,7 @@ export function buildWhatsMessage(o: {
   L.push('*ITENS:*');
   o.items.forEach((it) => {
     L.push(`${it.qty}x ${titleCase(it.name)}`);
-    it.addons.forEach((a) => L.push(`• ${titleCase(a.name)}${a.price ? ` (+${BRL(a.price)})` : ''}`));
+    it.addons.forEach((a) => L.push(`• ${(a.qty || 1) > 1 ? `${a.qty}x ` : ''}${titleCase(a.name)}${a.price ? ` (+${BRL(a.price * (a.qty || 1))})` : ''}`));
     L.push('');
   });
   const obsWhats = notaVisivel(o.note);
@@ -475,8 +475,8 @@ export function receiptText(o: {
   o.items.forEach((it) => {
     rowWrap(`${it.qty}x ${titleCase(it.name)}`, BRL(it.unitPrice * it.qty)).forEach((l) => out.push(l));
     it.addons.forEach((a) => {
-      const left = `  + ${titleCase(a.name)}${a.qty && a.qty > 1 ? ` ${a.qty}x` : ''}`;
-      rowWrap(left, a.price ? BRL(a.price) : '').forEach((l) => out.push(l));
+      const left = `  + ${a.qty && a.qty > 1 ? `${a.qty}x ` : ''}${titleCase(a.name)}`;
+      rowWrap(left, a.price ? BRL(a.price * (a.qty || 1)) : '').forEach((l) => out.push(l));
     });
     if (it.note) wrapWords(`  obs: ${it.note}`, '  ').forEach((l) => out.push(l));
   });
