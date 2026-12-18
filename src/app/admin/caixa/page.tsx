@@ -89,13 +89,30 @@ function justifiedMovements(movs: any[]) {
 // Identifica o motoboy que de fato fez a entrega. O entregador genérico
 // "Ponto" recebe no pedido o nome real em "Motoboy: Fulano" (anotação do
 // despacho), então cada nome vira um grupo próprio para pagar no caixa.
+// O nome é normalizado (espaços e maiúsculas/minúsculas): na correria
+// "seba", "Seba" e "SEBA" são o mesmo motoboy.
+function driverNameKey(name: string) {
+  return String(name || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('pt-BR');
+}
+
+// Mantém a grafia mais legível: prefere "Seba" a "seba"/"SEBA".
+function betterDriverName(current: string, candidate: string) {
+  const cur = String(current || '').replace(/\s+/g, ' ').trim();
+  const cand = String(candidate || '').replace(/\s+/g, ' ').trim();
+  if (!cur) return cand;
+  if (!cand) return cur;
+  const curLower = cur === cur.toLocaleLowerCase('pt-BR');
+  const candLower = cand === cand.toLocaleLowerCase('pt-BR');
+  if (curLower && !candLower) return cand;
+  return cur;
+}
+
 function deliveryDriverInfo(o: any, drivers: any[]) {
   const noteName = String(o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.replace(/\s+/g, ' ').trim();
   const drv = (drivers || []).find((x: any) => x.id === o.driverId);
   const name = noteName || drv?.name || 'Desconhecido';
   const id = String(o.driverId || drv?.id || '');
-  // agrupa sem diferenciar maiúsculas/minúsculas ("seba" e "Seba" = mesmo motoboy)
-  return { id, key: `${id}::${name.toLocaleLowerCase('pt-BR')}`, name, phone: drv?.phone };
+  return { id, key: driverNameKey(name), name, phone: drv?.phone };
 }
 
 // Parte em dinheiro de uma movimentação. Vendas divididas usam "pix:20,dinheiro:30".
@@ -592,24 +609,23 @@ export default function Caixa() {
       const reason = String(m.reason || '');
       const match = reason.match(/Pagamento motoboy[^(]*\(([^)]+)\)/) || reason.match(/\(([^)]+)\)/);
       if (match) {
-        const paidKey = match[1].trim().toLocaleLowerCase('pt-BR');
+        const paidKey = driverNameKey(match[1]);
         paidDrivers[paidKey] = (paidDrivers[paidKey] || 0) + m.amount;
       }
     });
     // agrupa por motoboy real: entregas no "Ponto" com nomes diferentes na
-    // anotação ("Motoboy: Fulano") aparecem separadas para pagar cada um
+    // anotação ("Motoboy: Fulano") aparecem separadas para pagar cada um;
+    // diferença só de maiúscula/minúscula conta como o mesmo motoboy
     const groups = new Map<string, { id: string; key: string; name: string; total: number; phone?: string }>();
     delivered.forEach((o: any) => {
       const info = deliveryDriverInfo(o, drivers as any[]);
       const g = groups.get(info.key) || { id: info.id, key: info.key, name: info.name, total: 0, phone: info.phone };
-      // mantém a grafia com maiúscula quando aparece ("seba" + "Seba" -> "Seba")
-      if (g.name === g.name.toLocaleLowerCase('pt-BR') && info.name !== info.name.toLocaleLowerCase('pt-BR')) g.name = info.name;
+      g.name = betterDriverName(g.name, info.name);
       g.total = Math.round((g.total + Number(o.deliveryFee || 0)) * 100) / 100;
       groups.set(info.key, g);
     });
     const breakdown = Array.from(groups.values()).map((g) => {
-      const paidKey = g.name.trim().toLocaleLowerCase('pt-BR');
-      const paid = Math.round((paidDrivers[paidKey] || 0) * 100) / 100;
+      const paid = Math.round((paidDrivers[g.key] || 0) * 100) / 100;
       return { id: g.id, key: g.key, name: g.name, total: g.total, paid, remaining: Math.max(0, Math.round((g.total - paid) * 100) / 100), phone: g.phone };
     });
     setDriverBreakdown(breakdown);
@@ -618,16 +634,18 @@ export default function Caixa() {
     const dayOrders = turnoOrders;
     const deliveryDayCount = dayOrders.filter((o: any) => o.type === 'entrega').length;
     const dayDelivered = dayOrders.filter((o: any) => o.type === 'entrega' && o.status === 'concluido' && o.driverId);
-    const byLabel: Record<string, { count: number; fee: number }> = {};
+    // "Por motoboy (hoje)" no fechamento: também sem diferenciar
+    // maiúsculas/minúsculas, para "seba" e "Seba" saírem numa linha só
+    const byLabel: Record<string, { label: string; count: number; fee: number }> = {};
     dayDelivered.forEach((o: any) => {
-      const motoboy = (o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim();
-      const drv = (drivers as any[]).find((x: any) => x.id === o.driverId);
-      const label = motoboy || drv?.name || 'Desconhecido';
-      if (!byLabel[label]) byLabel[label] = { count: 0, fee: 0 };
-      byLabel[label].count++;
-      byLabel[label].fee += (o.deliveryFee || 0);
+      const { name } = deliveryDriverInfo(o, drivers as any[]);
+      const key = driverNameKey(name);
+      if (!byLabel[key]) byLabel[key] = { label: name, count: 0, fee: 0 };
+      byLabel[key].label = betterDriverName(byLabel[key].label, name);
+      byLabel[key].count++;
+      byLabel[key].fee += (o.deliveryFee || 0);
     });
-    setDayDelivery({ count: deliveryDayCount, drivers: Object.entries(byLabel).map(([label, v]) => ({ label, ...v })) });
+    setDayDelivery({ count: deliveryDayCount, drivers: Object.values(byLabel) });
   }, []);
 
   useEffect(() => {
