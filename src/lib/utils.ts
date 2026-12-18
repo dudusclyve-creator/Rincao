@@ -618,13 +618,15 @@ export function cashReceiptText(o: {
       pushWrapped(m.reason || 'sem justificativa', '    ');
     });
   };
+  // itens primeiro e o total por ultimo, para o total nao parecer mais um
+  // item da lista (ex.: -R$ 30,00 e -R$ 17,00 em cima, total -R$ 47,00 embaixo)
   if (o.entradas > 0) {
-    rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
     listarMovs(movsOrdenados.filter((m) => m.kind === 'suprimento' || m.kind === 'entrada'), '+');
+    rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
   }
   if (o.saidas > 0) {
-    rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
     listarMovs(movsOrdenados.filter((m) => m.kind === 'sangria' || m.kind === 'saida'), '-');
+    rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
   }
   if (o.trocosPix && o.trocosPix > 0) rowWrap('Troco em PIX (gaveta)', BRL(o.trocosPix)).forEach((l) => out.push(l));
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
