@@ -83,7 +83,9 @@ function registerTotals(movs: any[], initial: number) {
   const byMethod: Record<string, number> = {};
   const add = (k: string, v: number) => {
     if (!v) return;
-    byMethod[k] = Math.round(((byMethod[k] || 0) + v) * 100) / 100;
+    const next = Math.round(((byMethod[k] || 0) + v) * 100) / 100;
+    if (next === 0) delete byMethod[k];
+    else byMethod[k] = next;
   };
   for (const m of movs) {
     const amount = Number(m.amount || 0);
@@ -91,7 +93,11 @@ function registerTotals(movs: any[], initial: number) {
     const parts = methodParts(m);
     if (m.kind === 'venda') { vendas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
     else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashDelta += cash; }
-    else if (m.kind === 'sangria' || m.kind === 'saida') { saidas += amount; cashDelta -= cash; }
+    else if (m.kind === 'sangria' || m.kind === 'saida') {
+      // sangria/pagamento sai da forma usada (dinheiro, PIX ou dividido)
+      saidas += amount; cashDelta -= cash;
+      parts.forEach((p) => add(p.method, -p.amount));
+    }
     else if (m.kind === 'troco' && cash > 0) {
       // troco devolvido em dinheiro: sai da gaveta
       trocosDinheiro += amount; cashDelta -= amount; add('dinheiro', -amount);
@@ -121,7 +127,9 @@ function dinheiroPorMoeda(movs: any[], uyuPorReal: number, initial = 0, initialU
   let pesos = Math.max(0, Number(initialUyu) || 0);
   let reais = Math.max(0, Number(initial) - (pesos ? pesos / cambio : 0));
   for (const m of movs || []) {
-    const isCash = String(m.method || '').includes('dinheiro');
+    // a parte em dinheiro pode ser só uma fração (pagamento dividido com PIX)
+    const cash = cashPortion(m);
+    const isCash = cash > 0;
     // troco enviado em PIX: o dinheiro recebido do cliente fica na gaveta (reais)
     if (m.kind === 'troco' && !isCash) { reais += Number(m.amount || 0); continue; }
     if (!isCash) continue;
@@ -130,7 +138,7 @@ function dinheiroPorMoeda(movs: any[], uyuPorReal: number, initial = 0, initialU
     if (moeda) { pesos += sinal * moeda.totalUyu; continue; }
     const p = pesosDoTexto(m.reason);
     pesos += sinal * p;
-    reais += sinal * Math.max(0, Number(m.amount || 0) - (p ? p / cambio : 0));
+    reais += sinal * Math.max(0, cash - (p ? p / cambio : 0));
   }
   const round = (v: number) => Math.round(v * 100) / 100;
   return { reais: round(reais), pesos: round(pesos) };
@@ -147,6 +155,15 @@ function pesosDasVendas(movs: any[]) {
     pesos += moeda ? moeda.totalUyu : pesosDoTexto(m.reason);
   }
   return Math.round(pesos * 100) / 100;
+}
+
+// Mantém o nome do motoboy no motivo para o caixa reconhecer o que já foi pago.
+function driverPaymentReason(name: string, text: string) {
+  const base = `Pagamento motoboy (${name})`;
+  const t = String(text || '').trim();
+  if (!t) return base;
+  if (t.startsWith('Pagamento motoboy')) return t.includes(`(${name})`) ? t : `${t} (${name})`;
+  return `${base} - ${t}`;
 }
 
 function statusMeta(status: string) {  if (!status) return null;
@@ -462,7 +479,8 @@ export default function Caixa() {
   // pedidos ainda não pagos e não concluídos: aparecem como "A Receber"
   const [showReceivable, setShowReceivable] = useState(false);
   const [payingDriver, setPayingDriver] = useState<{ id: string; name: string; total: number } | null>(null);
-  const [driverPayMethod, setDriverPayMethod] = useState('dinheiro');
+  const [driverPayCash, setDriverPayCash] = useState(0);
+  const [driverPayPix, setDriverPayPix] = useState(0);
   const [driverPayReason, setDriverPayReason] = useState('');
   const [turnoOrderNumbers, setTurnoOrderNumbers] = useState<number[]>([]);
   const [dayDelivery, setDayDelivery] = useState<{ count: number; drivers: { label: string; count: number; fee: number }[] }>({ count: 0, drivers: [] });
@@ -502,8 +520,9 @@ export default function Caixa() {
     const byDriver: Record<string, number> = {};
     delivered.forEach((o: any) => { byDriver[o.driverId] = (byDriver[o.driverId] || 0) + (o.deliveryFee || 0); });
     const paidDrivers: Record<string, number> = {};
-    (d.open?.movements || []).filter((m: any) => m.kind === 'sangria' && m.reason?.startsWith('Pagamento motoboy')).forEach((m: any) => {
-      const match = m.reason.match(/\((.+)\)/);
+    (d.open?.movements || []).filter((m: any) => m.kind === 'sangria' && String(m.reason || '').startsWith('Pagamento motoboy')).forEach((m: any) => {
+      const reason = String(m.reason || '');
+      const match = reason.match(/Pagamento motoboy[^(]*\(([^)]+)\)/) || reason.match(/\(([^)]+)\)/);
       if (match) paidDrivers[match[1]] = (paidDrivers[match[1]] || 0) + m.amount;
     });
     const breakdown = Object.entries(byDriver).map(([id, t]) => {
@@ -537,7 +556,7 @@ export default function Caixa() {
   }, [load]);
 
   // Vendas do caixa agrupadas por forma de pagamento (para o historico dos cards).
-  // Usa as mesmas movimentacoes que formam o total, entao card e lista sempre batem.
+  // A lista mostra as vendas; o card mostra o líquido depois de sangrias/troco.
   const methodSales = useMemo(() => {
     type Sale = {
       orderNumber: number | null;
@@ -641,6 +660,19 @@ export default function Caixa() {
       .sort((a: any, b: any) => new Date(b.time).getTime() - new Date(a.time).getTime());
   }, [data, orders, payMethod]);
 
+  // Quanto cada forma de pagamento já saiu em sangrias/saídas (ex.: pagamento do
+  // motoboy). O total por forma (byMethod) já vem descontado.
+  const methodOut = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const m of data?.open?.movements || []) {
+      if (m.kind !== 'sangria' && m.kind !== 'saida') continue;
+      for (const p of methodParts(m)) {
+        if (p.amount > 0) out[p.method] = Math.round(((out[p.method] || 0) + p.amount) * 100) / 100;
+      }
+    }
+    return out;
+  }, [data]);
+
   if (!data) return (
     <div className="min-h-[calc(100vh-48px)] rounded-2xl p-4 md:p-5 flex items-center justify-center" style={{ background: '#1a1520' }}>
       <div className="text-center">
@@ -651,7 +683,8 @@ export default function Caixa() {
   );
 
   const totals = registerTotals(data.open?.movements || [], Number(data.open?.initial || 0));
-  // "Vendas por pagamento": o troco em PIX já abate o PIX e soma na gaveta.
+  // "Vendas por pagamento": o troco em PIX já abate o PIX e soma na gaveta;
+  // sangrias (inclusive pagamento de motoboy) já saem da forma usada.
   const byMethod: Record<string, number> = totals.byMethod;
   const driverPending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
 
@@ -660,6 +693,9 @@ export default function Caixa() {
     : null;
   const paySales = payMethod ? (methodSales[payMethod] || []) : [];
   const payFee = payMethod ? (methodFees[payMethod] || 0) : 0;
+  const payOut = payMethod ? (methodOut[payMethod] || 0) : 0;
+  const payNet = payMethod ? (byMethod[payMethod] || 0) : 0;
+  const payTrocosTotal = payTrocos.reduce((s: number, t: any) => s + Number(t.amount || 0), 0);
   const PayIcon = payInfo?.icon || Wallet;
 
   // chave do "conferido": um pedido pode ter mais de uma forma (dividido),
@@ -691,6 +727,28 @@ export default function Caixa() {
   const payCheckedTotal = payCheckedSales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
   const paySalesTotal = paySales.reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
   const payAllChecked = paySales.length > 0 && payCheckedSales.length === paySales.length;
+
+  // Pagamento do motoboy: os dois campos somam o total (dá para dividir entre
+  // dinheiro e PIX). Alterar um completa o outro com o restante.
+  const driverPayTotal = payingDriver?.total || 0;
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const clampDriverPart = (raw: string) => round2(Math.max(0, Math.min(driverPayTotal, Number(raw) || 0)));
+  const changeDriverCash = (raw: string) => {
+    const cash = clampDriverPart(raw);
+    setDriverPayCash(cash);
+    setDriverPayPix(round2(driverPayTotal - cash));
+  };
+  const changeDriverPix = (raw: string) => {
+    const pix = clampDriverPart(raw);
+    setDriverPayPix(pix);
+    setDriverPayCash(round2(driverPayTotal - pix));
+  };
+  const driverPayMethod = [
+    driverPayCash > 0 ? `dinheiro:${driverPayCash}` : '',
+    driverPayPix > 0 ? `pix:${driverPayPix}` : '',
+  ].filter(Boolean).join(',');
+  const driverPayMode = driverPayCash > 0 && driverPayPix > 0 ? 'dividido' : driverPayPix > 0 ? 'pix' : 'dinheiro';
+  const driverPayValid = !!driverPayMethod && Math.abs(round2(driverPayCash + driverPayPix) - round2(driverPayTotal)) < 0.005;
 
   // "A Receber" = pedidos do turno ainda não pagos e não concluídos/cancelados.
   // Não somam na gaveta nem nas vendas; ficam listados para conferência.
@@ -997,11 +1055,12 @@ export default function Caixa() {
                 {PAYMENT_METHODS.map((p) => {
                   const Icon = p.icon;
                   const val = byMethod[p.id] || 0;
+                  const out = methodOut[p.id] || 0;
                   const fee = methodFees[p.id] || 0;
                   const count = (methodSales[p.id] || []).length;
                   return (
                     <button key={p.id} type="button" onClick={() => setPayMethod(p.id)}
-                      title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} sem taxa${p.id === 'dinheiro' && pesosVendas > 0 ? ` (${BRL(Math.max(0, val - pesosVendas / cambio))} em reais + ${formatarPesoUruguaio(pesosVendas)} em pesos)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
+                      title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} no caixa${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${p.id === 'dinheiro' && pesosVendas > 0 ? ` (${BRL(Math.max(0, val - pesosVendas / cambio))} em reais + ${formatarPesoUruguaio(pesosVendas)} em pesos)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
                       className="rounded-xl p-3 text-center pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.97]"
                       style={{ background: `${p.color}08`, border: `1px solid ${p.color}20`, cursor: 'pointer' }}>
                       <Icon size={18} className="mx-auto mb-1.5" style={{ color: p.color }} />
@@ -1020,6 +1079,9 @@ export default function Caixa() {
                       ) : (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#4b5563' }}>sem taxa</p>
                       )}
+                      {out > 0.005 && (
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#f87171' }}>−{BRL(out)} em sangrias</p>
+                      )}
                       <p className="text-[9px] font-bold mt-0.5" style={{ color: '#6b7280' }}>
                         {count === 0 ? 'sem vendas' : `${count} pedido${count > 1 ? 's' : ''}`}
                       </p>
@@ -1028,10 +1090,11 @@ export default function Caixa() {
                 })}
                 {extraMethods(byMethod).map(([k, v]) => {
                   const fee = methodFees[k] || 0;
+                  const out = methodOut[k] || 0;
                   const count = (methodSales[k] || []).length;
                   return (
                     <button key={k} type="button" onClick={() => setPayMethod(k)}
-                      title={`Ver os pedidos pagos em ${k} — ${BRL(v)} sem taxa${fee > 0 ? ` / ${BRL(v + fee)} com taxa` : ''}`}
+                      title={`Ver os pedidos pagos em ${k} — ${BRL(v)} no caixa${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${fee > 0 ? ` / ${BRL(v + fee)} com taxa` : ''}`}
                       className="rounded-xl p-3 text-center pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.97]"
                       style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer' }}>
                       <Wallet size={18} className="mx-auto mb-1.5 text-gray-400" />
@@ -1043,6 +1106,9 @@ export default function Caixa() {
                         </p>
                       ) : (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#4b5563' }}>sem taxa</p>
+                      )}
+                      {out > 0.005 && (
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#f87171' }}>−{BRL(out)} em sangrias</p>
                       )}
                       <p className="text-[9px] font-bold mt-0.5" style={{ color: '#6b7280' }}>
                         {count === 0 ? 'sem vendas' : `${count} pedido${count > 1 ? 's' : ''}`}
@@ -1232,7 +1298,14 @@ export default function Caixa() {
                     <p className="text-[9px] font-bold mt-0.5" style={{ color: '#6b7280' }}>toque para ver as corridas ›</p>
                   </div>
                   {d.remaining > 0 ? (
-                    <button onClick={(e) => { e.stopPropagation(); setPayingDriver({ id: d.id, name: d.name, total: d.remaining }); setDriverPayMethod('dinheiro'); setDriverPayReason(`Pagamento motoboy (${d.name})`); }} className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
+                    <button onClick={(e) => {
+                      e.stopPropagation();
+                      const total = Math.round(d.remaining * 100) / 100;
+                      setPayingDriver({ id: d.id, name: d.name, total });
+                      setDriverPayCash(total);
+                      setDriverPayPix(0);
+                      setDriverPayReason(`Pagamento motoboy (${d.name})`);
+                    }} className="px-3 py-1.5 rounded-lg text-[10px] font-bold text-white transition-all hover:brightness-110 active:scale-95" style={{ background: '#ef4444' }}>
                       Pagar
                     </button>
                   ) : (
@@ -1315,7 +1388,7 @@ export default function Caixa() {
       {/* Modal Confirmar Pagamento Motoboy */}
       {payingDriver && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)' }} onClick={() => setPayingDriver(null)}>
-          <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
+          <div className="rounded-2xl p-6 max-w-sm w-full max-h-[92vh] overflow-y-auto" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 25px 60px rgba(0,0,0,0.6)' }} onClick={(e) => e.stopPropagation()}>
             <div className="text-center mb-5">
               <div className="w-14 h-14 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(239,68,68,0.15)' }}>
                 <Bike size={24} className="text-red-400" />
@@ -1329,10 +1402,14 @@ export default function Caixa() {
                 <div className="grid grid-cols-2 gap-2">
                   {MOVEMENT_METHODS.map((p) => {
                     const Icon = p.icon;
+                    const active = driverPayMode === p.id;
                     return (
-                      <button key={p.id} onClick={() => setDriverPayMethod(p.id)}
+                      <button key={p.id} onClick={() => {
+                        if (p.id === 'dinheiro') { setDriverPayCash(round2(payingDriver.total)); setDriverPayPix(0); }
+                        else { setDriverPayCash(0); setDriverPayPix(round2(payingDriver.total)); }
+                      }}
                         className="flex items-center justify-center gap-2 py-2.5 rounded-xl text-[12px] font-bold transition-all"
-                        style={driverPayMethod === p.id
+                        style={active
                           ? { background: `${p.color}15`, color: p.color, border: `1px solid ${p.color}45` }
                           : { background: 'rgba(255,255,255,0.04)', color: '#6b7280', border: '1px solid rgba(255,255,255,0.08)' }}>
                         <Icon size={14} />{p.label}
@@ -1340,6 +1417,31 @@ export default function Caixa() {
                     );
                   })}
                 </div>
+                <div className="grid grid-cols-2 gap-2 mt-2">
+                  <div>
+                    <p className="text-[9px] uppercase tracking-wider font-bold mb-1" style={{ color: '#f59e0b' }}>Em dinheiro</p>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-bold" style={{ color: '#8a7a6a' }}>R$</span>
+                      <input type="number" min="0" max={payingDriver.total} step="0.01" inputMode="decimal"
+                        value={driverPayCash || ''} placeholder="0,00" onChange={(e) => changeDriverCash(e.target.value)}
+                        className="w-full pl-9 pr-2 py-2.5 rounded-xl text-[12px] font-bold outline-none"
+                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(245,158,11,0.25)', color: '#f0e8e0' }} />
+                    </div>
+                    <p className="text-[9px] mt-1" style={{ color: '#8a7a6a' }}>sai da gaveta</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] uppercase tracking-wider font-bold mb-1" style={{ color: '#22c55e' }}>Em PIX</p>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-bold" style={{ color: '#8a7a6a' }}>R$</span>
+                      <input type="number" min="0" max={payingDriver.total} step="0.01" inputMode="decimal"
+                        value={driverPayPix || ''} placeholder="0,00" onChange={(e) => changeDriverPix(e.target.value)}
+                        className="w-full pl-9 pr-2 py-2.5 rounded-xl text-[12px] font-bold outline-none"
+                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(34,197,94,0.25)', color: '#f0e8e0' }} />
+                    </div>
+                    <p className="text-[9px] mt-1" style={{ color: '#8a7a6a' }}>não mexe na gaveta</p>
+                  </div>
+                </div>
+                <p className="text-[9px] mt-1.5" style={{ color: '#8a7a6a' }}>Preencha um campo e o outro completa o restante — pode dividir entre os dois.</p>
               </div>
               <div>
                 <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: '#8a7a6a' }}>Motivo</p>
@@ -1347,17 +1449,30 @@ export default function Caixa() {
                   className="w-full px-3 py-2.5 rounded-xl text-[12px] outline-none"
                   style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
               </div>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: driverPayMethod === 'dinheiro' ? 'rgba(245,158,11,0.12)' : 'rgba(34,197,94,0.12)', border: `1px solid ${driverPayMethod === 'dinheiro' ? 'rgba(245,158,11,0.3)' : 'rgba(34,197,94,0.3)'}` }}>
-                <ArrowUpCircle size={14} style={{ color: driverPayMethod === 'dinheiro' ? '#f59e0b' : '#22c55e' }} />
-                <span className="text-[11px] font-bold" style={{ color: driverPayMethod === 'dinheiro' ? '#f59e0b' : '#22c55e' }}>
-                  Sangria de {BRL(payingDriver.total)} em {driverPayMethod === 'dinheiro' ? 'dinheiro (sai da gaveta)' : 'PIX (não mexe na gaveta)'}
-                </span>
+              <div className="flex items-start gap-2 px-3 py-2 rounded-xl" style={{ background: driverPayMode === 'pix' ? 'rgba(34,197,94,0.12)' : driverPayMode === 'dividido' ? 'rgba(139,92,246,0.12)' : 'rgba(245,158,11,0.12)', border: `1px solid ${driverPayMode === 'pix' ? 'rgba(34,197,94,0.3)' : driverPayMode === 'dividido' ? 'rgba(139,92,246,0.3)' : 'rgba(245,158,11,0.3)'}` }}>
+                <ArrowUpCircle size={14} className="shrink-0 mt-0.5" style={{ color: driverPayMode === 'pix' ? '#22c55e' : driverPayMode === 'dividido' ? '#a78bfa' : '#f59e0b' }} />
+                <div className="min-w-0" style={{ color: driverPayMode === 'pix' ? '#22c55e' : driverPayMode === 'dividido' ? '#a78bfa' : '#f59e0b' }}>
+                  <p className="text-[11px] font-bold">
+                    {driverPayMode === 'dividido'
+                      ? `Sangria de ${BRL(payingDriver.total)}: ${BRL(driverPayCash)} em dinheiro + ${BRL(driverPayPix)} em PIX`
+                      : driverPayMode === 'pix'
+                        ? `Sangria de ${BRL(payingDriver.total)} em PIX (não mexe na gaveta)`
+                        : `Sangria de ${BRL(payingDriver.total)} em dinheiro (sai da gaveta)`}
+                  </p>
+                  <p className="text-[9px] font-bold mt-0.5" style={{ color: '#8a7a6a' }}>
+                    {driverPayMode === 'dividido'
+                      ? `Desconta ${BRL(driverPayCash)} de Dinheiro e ${BRL(driverPayPix)} de PIX nos totais.`
+                      : driverPayMode === 'pix'
+                        ? `Desconta ${BRL(driverPayPix)} de PIX nos totais.`
+                        : `Desconta ${BRL(driverPayCash)} de Dinheiro nos totais.`}
+                  </p>
+                </div>
               </div>
             </div>
             <div className="flex gap-2">
               <button onClick={() => setPayingDriver(null)} className="flex-1 rounded-xl py-3 text-[12px] font-bold transition-all hover:scale-[1.02]" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}>Cancelar</button>
-              <button disabled={!driverPayReason.trim()} onClick={async () => {
-                const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: 'sangria', method: driverPayMethod, amount: payingDriver.total, reason: driverPayReason.trim() }) }).then((x) => x.json()).catch(() => null);
+              <button disabled={!driverPayReason.trim() || !driverPayValid} onClick={async () => {
+                const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: 'sangria', method: driverPayMethod, amount: payingDriver.total, reason: driverPaymentReason(payingDriver.name, driverPayReason) }) }).then((x) => x.json()).catch(() => null);
                 if (r?.error) { showToast(r.error, 'error'); return; }
                 setPayingDriver(null);
                 setShowDriverModal(false);
@@ -1381,9 +1496,13 @@ export default function Caixa() {
               <div className="min-w-0 flex-1">
                 <h3 className="font-black text-base" style={{ color: '#f0e8e0' }}>Pedidos em {payInfo.label}</h3>
                 <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>
-                  {paySales.length === 0 ? 'Nenhum pedido' : `${paySales.length} pedido${paySales.length > 1 ? 's' : ''}`} • {BRL(byMethod[payMethod] || 0)} sem taxa
-                  {payFee > 0.005 && <span style={{ color: '#d1d5db' }}> • {BRL((byMethod[payMethod] || 0) + payFee)} com taxa</span>}
-                  {payTrocos.length > 0 && <span style={{ color: '#f59e0b' }}> • −{BRL(payTrocos.reduce((s: number, t: any) => s + Number(t.amount || 0), 0))} em troco</span>}
+                  {paySales.length === 0 ? 'Nenhum pedido' : `${paySales.length} pedido${paySales.length > 1 ? 's' : ''}`} • {BRL(paySalesTotal)} em vendas
+                  {payFee > 0.005 && <span style={{ color: '#d1d5db' }}> • {BRL(paySalesTotal + payFee)} com taxa</span>}
+                  {payOut > 0.005 && <span style={{ color: '#f87171' }}> • −{BRL(payOut)} em sangrias</span>}
+                  {payTrocos.length > 0 && <span style={{ color: '#f59e0b' }}> • −{BRL(payTrocosTotal)} em troco</span>}
+                </p>
+                <p className="text-[10px] font-bold mt-0.5" style={{ color: payInfo.color }}>
+                  Total em {payInfo.label} no caixa: {BRL(payNet)}
                 </p>
                 {paySales.length > 0 && (
                   <p className="text-[10px] font-bold mt-1 flex items-center gap-1" style={{ color: payAllChecked ? '#4ade80' : '#9b8b7a' }}>
