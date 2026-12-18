@@ -541,6 +541,8 @@ export function cashReceiptText(o: {
   driverBreakdown?: { name: string; total: number; paid: number; remaining: number }[];
   deliveryDayCount?: number;
   driverDay?: { label: string; count: number; fee: number }[];
+  // sangrias e suprimentos lançados no caixa: saem listados com a justificativa
+  movements?: { kind: string; method?: string; amount: number; reason?: string; createdAt?: string | Date }[];
 }) {
   const cols = o.width === '58mm' ? 22 : 24;
   const line = '-'.repeat(cols);
@@ -555,6 +557,35 @@ export function cashReceiptText(o: {
     if (!r) return [c(l)];
     if (l.length + r.length + 1 <= cols) return [row(l, r)];
     return [c(l), c(`  ${r}`)];
+  };
+  // quebra um texto (justificativa) em várias linhas, sem cortar o motivo
+  const pushWrapped = (text: string, indent: string) => {
+    const width = Math.max(8, cols - indent.length);
+    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    let cur = '';
+    const flush = () => { if (cur) { out.push(c(indent + cur)); cur = ''; } };
+    for (const w of words) {
+      if (w.length > width) {
+        flush();
+        for (let i = 0; i < w.length; i += width) out.push(c(indent + w.slice(i, i + width)));
+        continue;
+      }
+      if (!cur) cur = w;
+      else if (cur.length + 1 + w.length <= width) cur += ` ${w}`;
+      else { flush(); cur = w; }
+    }
+    flush();
+  };
+  const methodName = (raw: string) => {
+    const nomes: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'PIX', debito: 'Débito', credito: 'Crédito', outro: 'Outro' };
+    const labels: string[] = [];
+    for (const p of String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+      const i = p.lastIndexOf(':');
+      const key = i > 0 ? p.slice(0, i) : p;
+      const label = nomes[key] || key;
+      if (!labels.includes(label)) labels.push(label);
+    }
+    return labels.join(' + ');
   };
   const out: string[] = [];
   out.push(center(`*** ${o.store.toUpperCase()} ***`));
@@ -577,8 +608,24 @@ export function cashReceiptText(o: {
     out.push(c('  Por motoboy (hoje):'));
     o.driverDay.forEach((d) => rowWrap(`    ${d.label}`, `${d.count}x ${BRL(d.fee)}`).forEach((l) => out.push(l)));
   }
-  if (o.entradas > 0) rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
-  if (o.saidas > 0) rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
+  // lista cada sangria/suprimento logo abaixo do total, com valor, forma e justificativa
+  const movsOrdenados = (o.movements || []).slice().sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+  const listarMovs = (lista: typeof movsOrdenados, sinal: string) => {
+    lista.forEach((m) => {
+      const metodo = methodName(m.method || '');
+      const r = `(${metodo})`;
+      rowWrap(`  ${sinal}${BRL(Number(m.amount || 0))}`, metodo ? r : '').forEach((l) => out.push(l));
+      pushWrapped(m.reason || 'sem justificativa', '    ');
+    });
+  };
+  if (o.entradas > 0) {
+    rowWrap('Suprimentos', BRL(o.entradas)).forEach((l) => out.push(l));
+    listarMovs(movsOrdenados.filter((m) => m.kind === 'suprimento' || m.kind === 'entrada'), '+');
+  }
+  if (o.saidas > 0) {
+    rowWrap('Sangrias/Trocos', '-' + BRL(o.saidas)).forEach((l) => out.push(l));
+    listarMovs(movsOrdenados.filter((m) => m.kind === 'sangria' || m.kind === 'saida'), '-');
+  }
   if (o.trocosPix && o.trocosPix > 0) rowWrap('Troco em PIX (gaveta)', BRL(o.trocosPix)).forEach((l) => out.push(l));
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
   out.push(line);

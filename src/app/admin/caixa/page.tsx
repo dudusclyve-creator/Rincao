@@ -64,6 +64,28 @@ function extraMethods(byMethod: Record<string, number>) {
   return Object.entries(byMethod).filter(([k]) => !PAYMENT_METHODS.some((p) => p.id === k));
 }
 
+// Nome legível da forma de pagamento, inclusive pagamentos divididos
+// ("dinheiro:30,pix:48" -> "Dinheiro + PIX").
+function methodLabelOf(raw: string): string {
+  const names: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'PIX', debito: 'Débito', credito: 'Crédito' };
+  const labels: string[] = [];
+  for (const p of String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const i = p.lastIndexOf(':');
+    const key = i > 0 ? p.slice(0, i) : p;
+    const label = names[key] || key;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels.join(' + ');
+}
+
+// Sangrias e suprimentos lançados manualmente (com justificativa), em ordem.
+function justifiedMovements(movs: any[]) {
+  return (movs || [])
+    .filter((m: any) => ['sangria', 'saida', 'suprimento', 'entrada'].includes(m.kind))
+    .slice()
+    .sort((a: any, b: any) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+}
+
 // Parte em dinheiro de uma movimentação. Vendas divididas usam "pix:20,dinheiro:30".
 function cashPortion(m: any): number {
   return methodParts(m)
@@ -193,6 +215,37 @@ function StatCard({ icon: Icon, label, value, color, sub }: { icon: any; label: 
   );
 }
 
+function JustifiedMovements({ movements }: { movements: any[] }) {
+  const items = justifiedMovements(movements);
+  if (items.length === 0) return null;
+  return (
+    <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
+      <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Sangrias e suprimentos justificados</p>
+      <div className="space-y-2">
+        {items.map((m: any, i: number) => {
+          const isIn = m.kind === 'suprimento' || m.kind === 'entrada';
+          const color = isIn ? '#60a5fa' : '#f87171';
+          const Icon = isIn ? ArrowDownCircle : ArrowUpCircle;
+          const metodo = methodLabelOf(m.method || '');
+          return (
+            <div key={m.id || i} className="flex items-start gap-2">
+              <Icon size={12} className="shrink-0 mt-0.5" style={{ color }} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold break-words" style={{ color: '#e5e7eb' }}>{m.reason || (isIn ? 'Suprimento' : 'Sangria')}</p>
+                <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>
+                  {isIn ? 'Suprimento' : 'Sangria'}{metodo ? ` • ${metodo}` : ''}
+                  {m.createdAt ? ` • ${new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                </p>
+              </div>
+              <span className="text-[11px] font-black shrink-0 tabular-nums" style={{ color }}>{isIn ? '+' : '-'}{BRL(Number(m.amount || 0))}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function MovementItem({ m }: { m: any }) {
   const isVenda = m.kind === 'venda';
   const isTroco = m.kind === 'troco';
@@ -299,6 +352,8 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
               {driverPending > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
             </div>
           </div>
+
+          <JustifiedMovements movements={data.open.movements || []} />
 
           {openTables.count > 0 && (
             <div className="rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}>
@@ -660,6 +715,19 @@ export default function Caixa() {
       .sort((a: any, b: any) => new Date(b.time).getTime() - new Date(a.time).getTime());
   }, [data, orders, payMethod]);
 
+  // Sangrias/saídas que descontaram esta forma de pagamento (ex.: pagamento do
+  // motoboy dividido), com a justificativa de cada uma.
+  const paySangrias = useMemo(() => {
+    if (!payMethod) return [] as any[];
+    const list: any[] = [];
+    for (const m of data?.open?.movements || []) {
+      if (m.kind !== 'sangria' && m.kind !== 'saida') continue;
+      const part = methodParts(m).find((p) => p.method === payMethod);
+      if (part && part.amount > 0) list.push({ id: m.id, reason: m.reason || 'Sangria', amount: part.amount, time: m.createdAt });
+    }
+    return list.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  }, [data, payMethod]);
+
   // Quanto cada forma de pagamento já saiu em sangrias/saídas (ex.: pagamento do
   // motoboy). O total por forma (byMethod) já vem descontado.
   const methodOut = useMemo(() => {
@@ -789,6 +857,7 @@ export default function Caixa() {
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
       deliveryDayCount: snapDay ? snapDay.count : dayDelivery.count,
       driverDay: snapDay ? snapDay.drivers : dayDelivery.drivers,
+      movements: h.movements || [],
     });
     fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, printer: 'Padrao' }) });
     printReceiptText(text);
@@ -813,7 +882,7 @@ export default function Caixa() {
     const pesos = movMethod === 'dinheiro' ? Math.max(0, Number(movPesos) || 0) : 0;
     const amount = Math.round((Math.max(0, Number(movAmount) || 0) + pesos / (uyuPorReal > 0 ? uyuPorReal : 10)) * 100) / 100;
     if (amount <= 0) return;
-    if (movType !== 'suprimento' && !movReason.trim()) { showToast('Informe o motivo da movimentação', 'error'); return; }
+    if (!movReason.trim()) { showToast('Informe o motivo da movimentação', 'error'); return; }
     const reason = pesos > 0 ? `${movReason.trim()} (${pesos.toFixed(2)} $U)`.trim() : movReason.trim();
     const orderNumber = movType === 'troco' ? Math.floor(Number(movOrderNumber) || 0) : 0;
     const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'movement', kind: movType, method: movMethod, amount, reason, orderNumber: orderNumber || undefined }) }).then((x) => x.json()).catch(() => null);
@@ -980,6 +1049,7 @@ export default function Caixa() {
                               <p className="text-gray-500 font-bold">Taxas MP</p><p className="text-red-400 font-black">{BRL(taxas)}</p>
                             </div>}
                           </div>
+                          <JustifiedMovements movements={h.movements || []} />
                           <div className="flex flex-wrap gap-1.5">
                             {PAYMENT_METHODS.map((p) => {
                               const val = byMethodH[p.id] || 0;
@@ -1198,10 +1268,10 @@ export default function Caixa() {
                     </p>
                   </>
                 )}
-                <input value={movReason} onChange={(e) => setMovReason(e.target.value)} placeholder={movType === 'troco' ? 'Motivo (ex.: Troco pedido #123)' : 'Motivo'}
+                <input value={movReason} onChange={(e) => setMovReason(e.target.value)} placeholder={movType === 'troco' ? 'Motivo (ex.: Troco pedido #123)' : 'Motivo da movimentação'}
                   className="w-full px-4 py-4 rounded-xl text-base outline-none transition-all duration-200 focus:border-rose-500/50"
                   style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
-                <button disabled={(movAmount <= 0 && (movMethod !== 'dinheiro' || movPesos <= 0)) || (movType !== 'suprimento' && !movReason.trim())} onClick={addMovement}
+                <button disabled={(movAmount <= 0 && (movMethod !== 'dinheiro' || movPesos <= 0)) || !movReason.trim()} onClick={addMovement}
                   className="w-full py-4 rounded-xl text-base font-bold text-white pdv-btn-hover disabled:opacity-30"
                   style={{ background: movType === 'suprimento' ? 'linear-gradient(135deg, #22c55e, #16a34a)' : movType === 'troco' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #ef4444, #dc2626)' }}>
                   {movType === 'sangria' ? 'Registrar sangria' : movType === 'troco' ? 'Registrar troco' : 'Registrar suprimento'}
@@ -1237,6 +1307,7 @@ export default function Caixa() {
                 cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, dinheiroPesos: pesosVendas, uyuPorReal, trocosPix: totals.trocosPix,
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
+                movements: data.open.movements || [],
               });
               await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, printer: 'Padrao' }) });
               printReceiptText(text);
@@ -1601,6 +1672,27 @@ export default function Caixa() {
                       <div className="text-right shrink-0">
                         <p className="text-xs font-black" style={{ color: '#fbbf24' }}>−{BRL(t.amount)}</p>
                       </div>
+                    </div>
+                  ))}
+                </>
+              )}
+              {paySangrias.length > 0 && (
+                <>
+                  <p className="text-[9px] uppercase tracking-wider font-bold px-2 pt-2 pb-1" style={{ color: '#8a7a6a' }}>
+                    Sangrias descontadas em {payInfo.label}
+                  </p>
+                  {paySangrias.map((s: any) => (
+                    <div key={s.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl" style={{ background: 'rgba(239,68,68,0.07)', border: '1px solid rgba(239,68,68,0.22)' }}>
+                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>
+                        <ArrowUpCircle size={13} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12px] font-bold text-white break-words">{s.reason}</p>
+                        <p className="text-[10px] font-bold flex items-center gap-1 mt-0.5" style={{ color: '#6b7280' }}>
+                          <Clock size={9} /> {new Date(s.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} • saiu de {payInfo.label}
+                        </p>
+                      </div>
+                      <p className="text-xs font-black shrink-0" style={{ color: '#f87171' }}>−{BRL(s.amount)}</p>
                     </div>
                   ))}
                 </>
