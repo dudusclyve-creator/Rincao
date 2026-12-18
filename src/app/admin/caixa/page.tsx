@@ -86,6 +86,18 @@ function justifiedMovements(movs: any[]) {
     .sort((a: any, b: any) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 }
 
+// Identifica o motoboy que de fato fez a entrega. O entregador genérico
+// "Ponto" recebe no pedido o nome real em "Motoboy: Fulano" (anotação do
+// despacho), então cada nome vira um grupo próprio para pagar no caixa.
+function deliveryDriverInfo(o: any, drivers: any[]) {
+  const noteName = String(o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.replace(/\s+/g, ' ').trim();
+  const drv = (drivers || []).find((x: any) => x.id === o.driverId);
+  const name = noteName || drv?.name || 'Desconhecido';
+  const id = String(o.driverId || drv?.id || '');
+  // agrupa sem diferenciar maiúsculas/minúsculas ("seba" e "Seba" = mesmo motoboy)
+  return { id, key: `${id}::${name.toLocaleLowerCase('pt-BR')}`, name, phone: drv?.phone };
+}
+
 // Parte em dinheiro de uma movimentação. Vendas divididas usam "pix:20,dinheiro:30".
 function cashPortion(m: any): number {
   return methodParts(m)
@@ -527,9 +539,9 @@ export default function Caixa() {
   const [closeResult, setCloseResult] = useState<any>(null);
   const [historyOpen, setHistoryOpen] = useState<string | null>(null);
   const [driverTotal, setDriverTotal] = useState(0);
-  const [driverBreakdown, setDriverBreakdown] = useState<{ id: string; name: string; total: number; paid: number; remaining: number; phone?: string }[]>([]);
+  const [driverBreakdown, setDriverBreakdown] = useState<{ id: string; key: string; name: string; total: number; paid: number; remaining: number; phone?: string }[]>([]);
   const [driverDeliveries, setDriverDeliveries] = useState<any[]>([]);
-  const [driverDetail, setDriverDetail] = useState<{ id: string; name: string; total: number; paid: number; remaining: number; phone?: string } | null>(null);
+  const [driverDetail, setDriverDetail] = useState<{ id: string; key: string; name: string; total: number; paid: number; remaining: number; phone?: string } | null>(null);
   const [showDriverModal, setShowDriverModal] = useState(false);
   // pedidos ainda não pagos e não concluídos: aparecem como "A Receber"
   const [showReceivable, setShowReceivable] = useState(false);
@@ -566,25 +578,39 @@ export default function Caixa() {
     const turnoOrders = orders.filter((o: any) => (o.turnoId || '1') === turnoId);
     setTurnoOrderNumbers(turnoOrders.map((o: any) => o.number).sort((a: number, b: number) => a - b));
     const delivered = turnoOrders.filter((o: any) => o.type === 'entrega' && o.status === 'concluido' && o.driverId);
-    setDriverDeliveries(delivered.map((o: any) => ({
-      id: o.id, driverId: o.driverId, number: o.number, customerName: o.customerName,
-      createdAt: o.createdAt, fee: Number(o.deliveryFee || 0), total: Number(o.total || 0),
-    })));
+    setDriverDeliveries(delivered.map((o: any) => {
+      const info = deliveryDriverInfo(o, drivers as any[]);
+      return {
+        id: o.id, key: info.key, driverId: info.id, driverName: info.name, number: o.number, customerName: o.customerName,
+        createdAt: o.createdAt, fee: Number(o.deliveryFee || 0), total: Number(o.total || 0),
+      };
+    }));
     const total = delivered.reduce((s: number, o: any) => s + (o.deliveryFee || 0), 0);
     setDriverTotal(total);
-    const byDriver: Record<string, number> = {};
-    delivered.forEach((o: any) => { byDriver[o.driverId] = (byDriver[o.driverId] || 0) + (o.deliveryFee || 0); });
     const paidDrivers: Record<string, number> = {};
     (d.open?.movements || []).filter((m: any) => m.kind === 'sangria' && String(m.reason || '').startsWith('Pagamento motoboy')).forEach((m: any) => {
       const reason = String(m.reason || '');
       const match = reason.match(/Pagamento motoboy[^(]*\(([^)]+)\)/) || reason.match(/\(([^)]+)\)/);
-      if (match) paidDrivers[match[1]] = (paidDrivers[match[1]] || 0) + m.amount;
+      if (match) {
+        const paidKey = match[1].trim().toLocaleLowerCase('pt-BR');
+        paidDrivers[paidKey] = (paidDrivers[paidKey] || 0) + m.amount;
+      }
     });
-    const breakdown = Object.entries(byDriver).map(([id, t]) => {
-      const drv = (drivers as any[]).find((d: any) => d.id === id);
-      const name = drv?.name || 'Desconhecido';
-      const paid = paidDrivers[name] || 0;
-      return { id, name, total: t, paid, remaining: Math.max(0, t - paid), phone: drv?.phone };
+    // agrupa por motoboy real: entregas no "Ponto" com nomes diferentes na
+    // anotação ("Motoboy: Fulano") aparecem separadas para pagar cada um
+    const groups = new Map<string, { id: string; key: string; name: string; total: number; phone?: string }>();
+    delivered.forEach((o: any) => {
+      const info = deliveryDriverInfo(o, drivers as any[]);
+      const g = groups.get(info.key) || { id: info.id, key: info.key, name: info.name, total: 0, phone: info.phone };
+      // mantém a grafia com maiúscula quando aparece ("seba" + "Seba" -> "Seba")
+      if (g.name === g.name.toLocaleLowerCase('pt-BR') && info.name !== info.name.toLocaleLowerCase('pt-BR')) g.name = info.name;
+      g.total = Math.round((g.total + Number(o.deliveryFee || 0)) * 100) / 100;
+      groups.set(info.key, g);
+    });
+    const breakdown = Array.from(groups.values()).map((g) => {
+      const paidKey = g.name.trim().toLocaleLowerCase('pt-BR');
+      const paid = Math.round((paidDrivers[paidKey] || 0) * 100) / 100;
+      return { id: g.id, key: g.key, name: g.name, total: g.total, paid, remaining: Math.max(0, Math.round((g.total - paid) * 100) / 100), phone: g.phone };
     });
     setDriverBreakdown(breakdown);
     // o turno pode atravessar a meia-noite: o relatorio de entregas acompanha o
@@ -825,9 +851,9 @@ export default function Caixa() {
     .filter((o: any) => (o.turnoId || '1') === turnoAtual && !o.paidAt && !['concluido', 'cancelado'].includes(o.status))
     .sort((a: any, b: any) => Number(a.number || 0) - Number(b.number || 0));
   const receivableTotal = receivables.reduce((s: number, o: any) => s + Math.max(0, Number(o.total || 0)), 0);
-  const detailDriver = driverDetail ? (driverBreakdown.find((d) => d.id === driverDetail.id) || driverDetail) : null;
+  const detailDriver = driverDetail ? (driverBreakdown.find((d) => d.key === driverDetail.key) || driverDetail) : null;
   const detailDeliveries = detailDriver
-    ? driverDeliveries.filter((o) => o.driverId === detailDriver.id).sort((a, b) => a.number - b.number)
+    ? driverDeliveries.filter((o) => o.key === detailDriver.key).sort((a, b) => a.number - b.number)
     : [];
 
   const dinheiroGaveta = dinheiroPorMoeda(data.open?.movements || [], uyuPorReal, Number(data.open?.initial || 0), Number(data.open?.initialUyu || 0));
