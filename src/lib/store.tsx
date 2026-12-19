@@ -1,5 +1,5 @@
 'use client';
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { CartItem } from '@/lib/utils';
 
 type CartCtx = {
@@ -17,6 +17,24 @@ const Ctx = createContext<CartCtx | null>(null);
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [note, setNote] = useState('');
+  // Sacola guardada na sessão do navegador: se a aba recarregar (troca para o
+  // app do banco no PIX, tela bloqueada etc.) o cliente não perde o pedido.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('rincao_cart');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p?.items)) setItems(p.items);
+        if (typeof p?.note === 'string') setNote(p.note);
+      }
+    } catch {}
+    setHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (!hydrated) return;
+    try { sessionStorage.setItem('rincao_cart', JSON.stringify({ items, note })); } catch {}
+  }, [hydrated, items, note]);
   const subtotal = useMemo(
     () => items.reduce((s, i) => s + i.qty * (i.unitPrice + i.addons.reduce((a, x) => a + (x.price || 0) * (x.qty || 1), 0)), 0),
     [items]

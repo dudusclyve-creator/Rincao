@@ -165,6 +165,7 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   const pesoNota = moedaDaNota(o.note);
   const typeBadge = TYPE_BADGE[orderType];
   const isEnded = o.status === 'concluido' || o.status === 'cancelado';
+  const pendingPix = o.status === 'aguardando_pagamento';
   const endTimeMs = o.endedAt ? new Date(o.endedAt).getTime() : Date.now();
   const elapsed = Math.max(0, Math.floor((endTimeMs - new Date(o.createdAt).getTime()) / 60000));
   const col = COLUMNS.find((c) => c.id === STATUS_MAP[o.status]);
@@ -177,13 +178,13 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
   return (
     <div
       id={`order-card-${o.id}`}
-      draggable={draggable}
-      onDragStart={draggable ? (e) => { e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; onDragStart?.(o.id); } : undefined}
+      draggable={draggable && !pendingPix}
+      onDragStart={draggable ? (e) => { if (pendingPix) { e.preventDefault(); return; } e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; onDragStart?.(o.id); } : undefined}
       onDragEnd={draggable ? () => onDragEnd?.() : undefined}
       className="rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 hover:scale-[1.01]"
       style={{
-        background: col ? col.gradient : 'rgba(255,255,255,0.06)',
-        border: isSelected ? '2px solid #f59e0b' : overdue ? '2px solid #ef4444' : `1px solid ${col ? col.border : 'rgba(255,255,255,0.12)'}`,
+        background: col ? col.gradient : pendingPix ? 'linear-gradient(135deg, rgba(245,158,11,0.2), rgba(245,158,11,0.06))' : 'rgba(255,255,255,0.06)',
+        border: isSelected ? '2px solid #f59e0b' : overdue ? '2px solid #ef4444' : `1px solid ${col ? col.border : pendingPix ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.12)'}`,
         boxShadow: isSelected ? '0 0 0 1px rgba(245,158,11,0.5), 0 0 26px rgba(245,158,11,0.25)' : overdue ? '0 0 20px rgba(239,68,68,0.2)' : 'inset 0 1px 0 rgba(255,255,255,0.05)',
       }}
       onClick={() => onSelect(o.id)}
@@ -242,6 +243,12 @@ function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel
           )}
         </div>
 
+        {o.status === 'aguardando_pagamento' && (
+          <div className="flex items-center gap-1.5 mb-2 px-2 py-1 rounded-lg" style={{ background: 'rgba(245,158,11,0.16)', border: '1px solid rgba(245,158,11,0.35)' }}>
+            <Clock size={10} style={{ color: '#fbbf24' }} />
+            <span className="text-[10px] font-bold" style={{ color: '#fbbf24' }}>Aguardando confirmação do PIX — não preparar ainda</span>
+          </div>
+        )}
         {(() => {
           const pay = getPaymentBadge(o.payment);
           if (!pay) return null;
@@ -934,6 +941,7 @@ export default function Pedidos() {
     setDragOverCol(null);
   };
 
+  const pendentesPix = orders.filter((o) => o.status === 'aguardando_pagamento');
   const activeOrders = orders.filter((o) => ['novo', 'confirmado', 'preparo', 'pronto', 'entrega'].includes(o.status));
   const concluidos = orders.filter((o) => o.status === 'concluido');
   const cancelados = orders.filter((o) => o.status === 'cancelado');
@@ -971,12 +979,43 @@ export default function Pedidos() {
               </div>
             );
           })}
+          {pendentesPix.length > 0 && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold" style={{ background: '#3a2a0f', border: '1px solid rgba(245,158,11,0.45)', color: '#fbbf24' }}>
+              <Clock size={12} />
+              <span className="text-[11px]">{pendentesPix.length}</span>
+              <span className="text-[9px] opacity-80 hidden sm:inline">Aguardando PIX</span>
+            </div>
+          )}
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold" style={{ background: '#152a1a', border: '1px solid #254a30', color: '#22c55e' }}>
             <span className="text-[11px]">{concluidos.length}</span>
             <span className="text-[9px] opacity-70 hidden sm:inline">Feitos</span>
           </div>
         </div>
       </div>
+
+      {/* Aguardando pagamento PIX: aparece sempre, mesmo antes do banco confirmar,
+          para nenhum pedido criado ficar invisível no gestor. */}
+      {pendentesPix.length > 0 && (
+        <div className="rounded-2xl overflow-hidden mb-5" style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.35)' }}>
+          <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid rgba(245,158,11,0.2)' }}>
+            <div className="flex items-center gap-2">
+              <Clock size={13} style={{ color: '#f59e0b' }} />
+              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: '#fbbf24' }}>Aguardando pagamento PIX</span>
+              <span className="text-[10px] font-semibold" style={{ color: '#b8a17a' }}>pedidos criados que ainda não tiveram o PIX confirmado — não preparar ainda</span>
+            </div>
+            <span className="text-[11px] font-black rounded-lg px-2.5 py-1" style={{ background: '#f59e0b', color: '#1a1520' }}>{pendentesPix.length}</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 p-4">
+            {pendentesPix.map((o) => (
+              <OrderCard
+                key={o.id} o={o} isSelected={selectedOrder === o.id} onSelect={setSelectedOrder}
+                onStatus={setStatus} onPrint={print} onDup={dup} onCancel={setStatus} onDispatch={setDispatchOrder} onNfe={onNfe} onEdit={openEdit} onPix={openPix} onUnpay={setUndoPaidOrder} onMenu={openMenu} onTrocoPix={trocoPixDoPedido} onSendDriver={enviarPontoEntregador} onShareWhats={shareNfeWhats}
+                draggable={false}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Kanban */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">

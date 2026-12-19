@@ -59,8 +59,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const showBrowserNotif = useCallback((order: any) => {
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(`Pedido #${order.number}`, {
-        body: `${order.customerName} · ${order.type === 'entrega' ? 'Entrega' : order.type === 'mesa' ? 'Mesa' : 'Retirada'}`,
+      const aguardando = order.status === 'aguardando_pagamento';
+      new Notification(aguardando ? `Pedido #${order.number} — aguardando PIX` : `Pedido #${order.number}`, {
+        body: `${order.customerName} · ${order.type === 'entrega' ? 'Entrega' : order.type === 'mesa' ? 'Mesa' : 'Retirada'}${aguardando ? ' · pagamento ainda não confirmado' : ''}`,
         icon: '/favicon.ico',
         tag: 'novo-pedido',
         requireInteraction: true,
@@ -191,7 +192,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         // pedido que estava esperando PIX e acabou de ser confirmado
         const justPaid = orders.filter((o: any) => !isPendingPix(o) && seenStatus.current.get(o.id) === 'aguardando_pagamento');
         const justPaidIds = new Set(justPaid.map((o: any) => o.id));
-        const fresh = orders.filter((o: any) => !seenOrders.current.has(o.id) && !isPendingPix(o) && !justPaidIds.has(o.id));
+        // Pedido aguardando PIX também é novo (aparece na área própria de
+        // Pedidos): avisa para não ficar nenhum pedido criado em silêncio.
+        const fresh = orders.filter((o: any) => !seenOrders.current.has(o.id) && !justPaidIds.has(o.id));
         orders.forEach((o: any) => {
           seenOrders.current.add(o.id);
           seenStatus.current.set(o.id, o.status);
@@ -201,7 +204,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           ordersReady.current = true;
         } else if (fresh.length || justPaid.length) {
           const newest = (justPaid[0] || fresh[0]);
-          playNotifSound(`order:${newest.id}`);
+          const soundKey = justPaidIds.has(newest.id) ? `paid:${newest.id}` : isPendingPix(newest) ? `pix:${newest.id}` : `order:${newest.id}`;
+          playNotifSound(soundKey);
           showBrowserNotif(newest);
           setNotif(newest);
           if (timerRef.current) clearTimeout(timerRef.current);
@@ -263,7 +267,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Bell size={18} style={{ color: '#e11d48' }} />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-bold" style={{ color: '#e11d48' }}>NOVO PEDIDO #{notif.number}</p>
+              <p className="text-[11px] font-bold" style={{ color: '#e11d48' }}>{notif.status === 'aguardando_pagamento' ? `PEDIDO #${notif.number} — AGUARDANDO PIX` : `NOVO PEDIDO #${notif.number}`}</p>
               <p className="text-[13px] font-bold text-white truncate">{notif.customerName}</p>
               <p className="text-[10px]" style={{ color: '#8a7a6a' }}>{notif.type === 'entrega' ? 'Entrega' : notif.type === 'mesa' ? 'Mesa' : 'Retirada'} · {new Date(notif.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
             </div>

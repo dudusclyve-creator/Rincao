@@ -234,7 +234,21 @@ export async function GET(req: Request) {
   }
 }
 
+// Erro inesperado no servidor vira JSON amigável (antes um 500 em HTML fazia o
+// cardápio falhar em silêncio ao tentar ler a resposta como JSON).
 export async function POST(req: Request) {
+  try {
+    return await handlePost(req);
+  } catch (e: any) {
+    console.error('[api/orders POST]', e);
+    return NextResponse.json(
+      { error: 'Não foi possível registrar o pedido agora. Tente novamente em instantes.' },
+      { status: 500 },
+    );
+  }
+}
+
+async function handlePost(req: Request) {
   let b: any;
   try {
     b = await req.json();
@@ -664,7 +678,7 @@ export async function POST(req: Request) {
     }
   }
   if (!pixPending) {
-    await prisma.notification.create({ data: { kind: 'novo_pedido', text: `Novo pedido #${order.number} — ${order.customerName} — R$ ${total.toFixed(2)}` } });
+    await prisma.notification.create({ data: { kind: 'novo_pedido', text: `Novo pedido #${order.number} — ${order.customerName} — R$ ${total.toFixed(2)}` } }).catch(() => null);
   }
 
   // Deduzir estoque (ficha tecnica, combo ou bebida vinculada).

@@ -721,6 +721,9 @@ function CardapioPageInner() {
             localStorage.setItem('cardapio_saved_address', JSON.stringify(sa));
             setSavedAddress(sa);
           }
+          // o pedido já foi criado: esvazia a sacola (inclusive ao fechar a tela
+          // do PIX) para o cliente não achar que ainda falta finalizar
+          cart.clear();
         } catch {}
       }} savedAddress={savedAddress} />}
       {modal && <ProductModal product={modal} onClose={() => setModal(null)} onAdded={() => setModal(null)} allProducts={data?.products || []} isOpen={open} />}
@@ -1173,6 +1176,8 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   const [f, setF] = useState({ name: '', phone: '', cpf: '', payment: 'pix', changeFor: '' });
   const [done, setDone] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submittingRef = useRef(false);
   const [emitNota, setEmitNota] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
   // PIX automatico: cobranca gerada com valor, aguardando o Mercado Pago
@@ -1296,17 +1301,23 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   const addrOk = deliveryType !== 'entrega' || !!(addressText && !isPickupLabel(addressText) && !/RETIRADA|CONSUMO NO LOCAL|BALC[ÃA]O/i.test(addressText));
 
   const finish = async () => {
-    if (submitting) return;
-    if (!deliveryType) { showToast('Escolha como receber para finalizar', 'warning'); return; }
-    if (!f.name || !f.phone) { showToast('Informe nome e telefone', 'warning'); return; }
-    if (f.phone.replace(/\D/g, '').length < 8) { showToast('Telefone incompleto — informe DDD + número (BR) ou +598...', 'warning'); return; }
-    if (deliveryType === 'entrega' && !addrOk) { showToast('Informe o endereço da entrega', 'warning'); return; }
+    if (submittingRef.current) return;
+    const warn = (msg: string) => {
+      setSubmitError(msg);
+      showToast(msg, 'warning', 5000);
+    };
+    if (!deliveryType) { warn('Escolha como receber para finalizar'); return; }
+    if (!f.name || !f.phone) { warn('Informe nome e telefone'); return; }
+    if (f.phone.replace(/\D/g, '').length < 8) { warn('Telefone incompleto — informe DDD + número (BR) ou +598...'); return; }
+    if (deliveryType === 'entrega' && !addrOk) { warn('Informe o endereço da entrega'); return; }
     const cpfDigits = emitNota ? (f.cpf || '').replace(/\D/g, '') : '';
-    if (cpfDigits.length > 0 && !docValido(cpfDigits)) { showToast('CPF/CNPJ incompleto — complete os 11 dígitos do CPF ou 14 do CNPJ, ou deixe em branco', 'warning'); return; }
+    if (cpfDigits.length > 0 && !docValido(cpfDigits)) { warn('CPF/CNPJ incompleto — complete os 11 dígitos do CPF ou 14 do CNPJ, ou deixe em branco'); return; }
     if (deliveryType === 'entrega' && restaurant.minOrder && cart.subtotal < restaurant.minOrder) {
-      showToast(`Pedido mínimo: ${fmt(restaurant.minOrder)}`, 'warning'); return;
+      warn(`Pedido mínimo: ${fmt(restaurant.minOrder)}`); return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError('');
     try {
     // ponto exato vai junto da observação: "GPS lat,lng". O motoboy abre o
     // link no Maps e a cozinha vê no cupom, sem coluna nova no banco.
@@ -1315,7 +1326,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
     // dinheiro em pesos: guarda o valor em $U na observação (pedido segue em reais)
     const pagandoEmPesos = moeda === 'UYU' && f.payment === 'dinheiro' && !isMesa;
     const orderNote = pagandoEmPesos ? notaComMoeda(baseNote, total * uyuPorReal, uyuPorReal) : baseNote;
-    const order = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    const resp = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       test: testMode || undefined,
       customerName: f.name, customerPhone: f.phone, customerCpf: (deliveryType !== 'entrega' && !emitNota) ? '' : f.cpf,
       street: deliveryType === 'entrega' ? addr.street : '', number: deliveryType === 'entrega' ? addr.number : '',
@@ -1326,7 +1337,27 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
       subtotal: cart.subtotal, deliveryFee: fee, discount: 0, cardFee,
       note: orderNote, items: cart.items.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, unitPrice: i.unitPrice, addons: i.addons, note: i.note })),
       emitRequested: deliveryType === 'entrega' || emitNota,
-    })}).then((r) => r.json());
+    }) });
+    // Lê como texto antes do JSON: um 500/erro de proxy pode vir em HTML e
+    // antes derrubava o finish() em silêncio (o cliente achava que voltou ao
+    // cardápio e o pedido nunca era criado).
+    const raw = await resp.text();
+    let order: any = null;
+    try { order = raw ? JSON.parse(raw) : null; } catch {}
+    if (!resp.ok) {
+      const msg = order?.error || (resp.status >= 500
+        ? 'A loja está com instabilidade agora. Seu pedido NÃO foi enviado — toque em Finalizar para tentar de novo.'
+        : 'Não foi possível finalizar o pedido. Confira os dados e tente de novo.');
+      setSubmitError(msg);
+      showToast(msg, 'error', 7000);
+      return;
+    }
+    if (!order) {
+      const msg = 'A loja respondeu de um jeito inesperado. Seu pedido NÃO foi confirmado — tente de novo.';
+      setSubmitError(msg);
+      showToast(msg, 'error', 7000);
+      return;
+    }
     // teste simulado: mostra o resumo, mas nada foi criado e nenhum número
     // de comanda foi consumido.
     if (order?.test) {
@@ -1344,7 +1375,9 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
     // pedido recusado (produto esgotou, caixa fechado, etc.): avisa em vez de
     // abrir a tela de "pedido feito" com dados vazios
     if (!order?.id) {
-      showToast(order?.error || 'Não foi possível finalizar o pedido. Tente de novo.', 'warning');
+      const msg = order?.error || 'Não foi possível finalizar o pedido. Tente de novo.';
+      setSubmitError(msg);
+      showToast(msg, 'error', 7000);
       return;
     }
     const doneOrder = { ...order, coords: orderCoords, note: orderNote, currency: pagandoEmPesos ? 'UYU' : 'BRL', addressText: isMesa ? mesaAddress : (deliveryType === 'entrega' ? addressText : (deliveryType === 'retirada' ? 'RETIRADA NO BALCÃO' : 'CONSUMO NO LOCAL')) };
@@ -1360,7 +1393,22 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
     }
     setDone(doneOrder);
     onOrderDone?.({ ...order, customerPhone: f.phone });
-    } finally { setSubmitting(false); }
+    } catch {
+      const msg = 'Não foi possível confirmar o envio do pedido. Verifique sua internet e toque em Finalizar novamente.';
+      setSubmitError(msg);
+      showToast(msg, 'error', 7000);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  // Fechar só pelos botões (X / Voltar) e nunca durante o envio: toque acidental
+  // fora do quadro ou clique duplo não pode devolver o cliente ao cardápio no
+  // meio do pedido.
+  const closeCheckout = () => {
+    if (submittingRef.current) return;
+    onClose?.();
   };
 
   if (pix && !done) {
@@ -1518,15 +1566,15 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   const fmtPg = (v: number) => formatarMoeda(Number(v) || 0, f.payment === 'dinheiro' ? moeda : 'BRL', uyuPorReal);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl max-h-[90vh] overflow-y-auto" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.12)' }} onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-2xl max-h-[90vh] overflow-y-auto" style={{ background: 'white', color: '#333', boxShadow: '0 25px 60px rgba(0,0,0,0.12)' }}>
         <div className="p-6">
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Finalizar pedido</h2>
               <p className="text-[11px] mt-0.5 text-gray-400">{isMesa ? `Mesa ${mesa.number} — consumo no local` : deliveryType === 'entrega' ? 'Entrega' : deliveryType === 'retirada' ? 'Retirada no local' : 'Consumo no local'}</p>
             </div>
-            <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-all duration-200">✕</button>
+            <button onClick={closeCheckout} disabled={submitting} aria-label="Fechar" className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-all duration-200 disabled:opacity-40"><X size={15} /></button>
           </div>
 
           {!isMesa && (
@@ -1638,11 +1686,18 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
             </div>
           </div>
 
+          {submitError && (
+            <div className="mt-4 flex items-start gap-2 rounded-xl p-3.5 text-[11px] font-bold leading-snug" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c' }}>
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
           {(() => {
             const minOk = !!deliveryType && (deliveryType !== 'entrega' || !restaurant.minOrder || cart.subtotal >= restaurant.minOrder);
             return <button onClick={finish} disabled={!minOk || submitting} className="w-full rounded-xl py-3.5 font-bold text-white text-sm mt-5 transition-all duration-200 hover:shadow-lg active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: minOk ? '#6b3a1f' : '#9ca3af' }}>{submitting ? 'Enviando…' : `Finalizar • ${fmtPg(total)}`}</button>;
           })()}
-          <button onClick={onClose} className="w-full text-center text-[11px] mt-3 py-1 text-gray-400 hover:text-gray-600 transition-colors">Voltar</button>
+          <button onClick={closeCheckout} disabled={submitting} className="w-full text-center text-[11px] mt-3 py-1 text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-40">Voltar</button>
         </div>
       </div>
     </div>
