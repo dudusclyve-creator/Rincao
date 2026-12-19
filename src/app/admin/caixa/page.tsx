@@ -668,6 +668,10 @@ export default function Caixa() {
       orderTotal: number;
       withFee: number;
       split: boolean;
+      // chave unica do "conferido": pedido + forma e, quando o pedido tem mais
+      // de um pagamento na mesma forma (ex.: 2 PIX), a movimentacao/parcela
+      key: string;
+      ref: string;
     };
     const movs = data?.open?.movements || [];
     const vendaCount: Record<string, number> = {};
@@ -681,8 +685,8 @@ export default function Caixa() {
       const ord = m.orderId ? orders.find((o: any) => o.id === m.orderId) : null;
       const orderNumber = numFromReason || (ord?.number ?? null);
       const split = (m.orderId && vendaCount[m.orderId] > 1) || parts.length > 1;
-      for (const p of parts) {
-        if (p.amount <= 0) continue;
+      parts.forEach((p, pi) => {
+        if (p.amount <= 0) return;
         flat.push({
           orderNumber,
           orderId: m.orderId || '',
@@ -694,18 +698,30 @@ export default function Caixa() {
           orderTotal: ord ? Math.max(0, Number(ord.total || 0) - Number(ord.cardFee || 0)) : Number(m.amount || 0),
           withFee: ord ? Number(ord.total || 0) : Number(m.amount || 0),
           split,
+          key: '',
+          ref: `${m.id || m.createdAt}:${pi}`,
         });
-      }
+      });
     }
 
-    // um pedido dividido gera varias movimentacoes: junta por pedido + forma
+    // cada pagamento aparece separado: um pedido dividido em dois PIX mostra
+    // as duas parcelas (ex.: R$ 154,00 e R$ 15,00), nao a soma das duas
+    const baseCount: Record<string, number> = {};
+    const baseOf = (s: Sale) => `${s.orderId || s.time}|${s.method}`;
+    flat.forEach((s) => { const b = baseOf(s); baseCount[b] = (baseCount[b] || 0) + 1; });
     const out: Record<string, Sale[]> = {};
-    const index: Record<string, number> = {};
+    const seenBase: Record<string, number> = {};
     for (const s of flat) {
-      const key = `${s.orderId || s.time}|${s.method}`;
-      const list = (out[s.method] = out[s.method] || []);
-      if (index[key] !== undefined) list[index[key]].amount = Math.round((list[index[key]].amount + s.amount) * 100) / 100;
-      else { index[key] = list.length; list.push(s); }
+      const base = baseOf(s);
+      if (baseCount[base] > 1) {
+        // o primeiro pagamento mantém a chave antiga (preserva o "conferido"
+        // já marcado); os demais ganham chave própria
+        seenBase[base] = (seenBase[base] || 0) + 1;
+        s.key = seenBase[base] === 1 ? base : `${base}#${s.ref}`;
+      } else {
+        s.key = base;
+      }
+      (out[s.method] = out[s.method] || []).push(s);
     }
     Object.keys(out).forEach((k) => out[k].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()));
     return out;
@@ -804,6 +820,9 @@ export default function Caixa() {
     ? PAYMENT_METHODS.find((p) => p.id === payMethod) || { id: payMethod, label: payMethod, icon: Wallet, color: '#9ca3af' }
     : null;
   const paySales = payMethod ? (methodSales[payMethod] || []) : [];
+  // um pedido pode ter mais de um pagamento na mesma forma (2 PIX): o cabecalho
+  // conta o pedido uma vez e mostra quantos pagamentos existem
+  const payOrderCount = new Set(paySales.map((s: any) => s.orderId || s.time)).size;
   const payFee = payMethod ? (methodFees[payMethod] || 0) : 0;
   const payOut = payMethod ? (methodOut[payMethod] || 0) : 0;
   const payNet = payMethod ? (byMethod[payMethod] || 0) : 0;
@@ -812,7 +831,7 @@ export default function Caixa() {
 
   // chave do "conferido": um pedido pode ter mais de uma forma (dividido),
   // por isso pedido + forma. Usa o horario quando a venda veio sem pedido.
-  const checkKeyOf = (s: any) => `${s.orderId || s.time}|${s.method}`;
+  const checkKeyOf = (s: any) => s.key || `${s.orderId || s.time}|${s.method}`;
   const toggleCheck = async (key: string, checked: boolean) => {
     setChecks((prev) => {
       const next = { ...prev };
@@ -1171,7 +1190,7 @@ export default function Caixa() {
                   const val = byMethod[p.id] || 0;
                   const out = methodOut[p.id] || 0;
                   const fee = methodFees[p.id] || 0;
-                  const count = (methodSales[p.id] || []).length;
+                  const count = new Set((methodSales[p.id] || []).map((s: any) => s.orderId || s.time)).size;
                   return (
                     <button key={p.id} type="button" onClick={() => setPayMethod(p.id)}
                       title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} no caixa${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${p.id === 'dinheiro' && pesosVendas > 0 ? ` (${BRL(Math.max(0, val - pesosVendas / cambio))} em reais + ${formatarPesoUruguaio(pesosVendas)} em pesos)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
@@ -1205,7 +1224,7 @@ export default function Caixa() {
                 {extraMethods(byMethod).map(([k, v]) => {
                   const fee = methodFees[k] || 0;
                   const out = methodOut[k] || 0;
-                  const count = (methodSales[k] || []).length;
+                  const count = new Set((methodSales[k] || []).map((s: any) => s.orderId || s.time)).size;
                   return (
                     <button key={k} type="button" onClick={() => setPayMethod(k)}
                       title={`Ver os pedidos pagos em ${k} — ${BRL(v)} no caixa${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${fee > 0 ? ` / ${BRL(v + fee)} com taxa` : ''}`}
@@ -1611,7 +1630,8 @@ export default function Caixa() {
               <div className="min-w-0 flex-1">
                 <h3 className="font-black text-base" style={{ color: '#f0e8e0' }}>Pedidos em {payInfo.label}</h3>
                 <p className="text-[11px] mt-0.5" style={{ color: '#8a7a6a' }}>
-                  {paySales.length === 0 ? 'Nenhum pedido' : `${paySales.length} pedido${paySales.length > 1 ? 's' : ''}`} • {BRL(paySalesTotal)} em vendas
+                  {paySales.length === 0 ? 'Nenhum pedido' : `${payOrderCount} pedido${payOrderCount > 1 ? 's' : ''}`}
+                  {paySales.length !== payOrderCount ? ` • ${paySales.length} pagamentos` : ''} • {BRL(paySalesTotal)} em vendas
                   {payFee > 0.005 && <span style={{ color: '#d1d5db' }}> • {BRL(paySalesTotal + payFee)} com taxa</span>}
                   {payOut > 0.005 && <span style={{ color: '#f87171' }}> • −{BRL(payOut)} em sangrias</span>}
                   {payTrocos.length > 0 && <span style={{ color: '#f59e0b' }}> • −{BRL(payTrocosTotal)} em troco</span>}
