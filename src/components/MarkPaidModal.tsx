@@ -40,6 +40,16 @@ export function MarkPaidModal({ order, onDone, onClose }: {
   const base = Math.round(Math.max(0, Number(order?.subtotal || 0) + Number(order?.deliveryFee || 0) - Number(order?.discount || 0)) * 100) / 100;
   // listas "light" (PDV) podem vir sem subtotal/entrega/desconto: cai para o total
   const value = base > 0 ? base : Math.round(Math.max(0, Number(order?.total || 0) - Number(order?.cardFee || 0)) * 100) / 100;
+  // pedido dividido: cada parte entra no caixa na forma do pedido; se alguma
+  // parte ficou "em_aberto", ela entra na forma escolhida aqui no modal
+  const splitParts = String(order?.payment || '').split(',').map((p) => {
+    const [m, v] = p.split(':');
+    return { method: String(m || '').trim(), amount: Number(v) || 0 };
+  }).filter((p) => p.method);
+  const isSplit = splitParts.length > 1;
+  const partesEmAberto = splitParts.filter((p) => p.method === 'em_aberto' && p.amount > 0);
+  const valorEmAberto = Math.round(partesEmAberto.reduce((s, p) => s + p.amount, 0) * 100) / 100;
+  const methodLabel = METHODS.find((m) => m.id === method)?.label || method;
 
   const confirm = async () => {
     if (saving) return;
@@ -85,6 +95,14 @@ export function MarkPaidModal({ order, onDone, onClose }: {
             </button>
           ))}
         </div>
+
+        {isSplit && (
+          <p className="text-[10px] mt-2 leading-snug" style={{ color: partesEmAberto.length ? '#fbbf24' : '#9ca3af' }}>
+            {partesEmAberto.length
+              ? `Pagamento dividido: a parte em aberto (${BRL(valorEmAberto)}) entra como ${methodLabel}; as outras formas continuam como estão no pedido.`
+              : 'Pagamento dividido: cada parte entra no caixa na forma já definida no pedido.'}
+          </p>
+        )}
 
         {method === 'dinheiro' && (
           <div className="mt-3">

@@ -361,6 +361,29 @@ async function handlePost(req: Request) {
     if (order.status === 'cancelado') return NextResponse.json({ error: 'Pedido cancelado não pode ser editado' }, { status: 400 });
     if (order.nfeStatus === 'issued') return NextResponse.json({ error: 'Nota fiscal emitida — cancele a nota antes de editar o pedido' }, { status: 400 });
 
+    // Forma de pagamento enviada pelo Editar pedido: só formas conhecidas;
+    // "em_aberto" só vale como forma única e nunca em pedido já pago (senão a
+    // venda sairia do caixa e o pedido ficaria pago sem forma real).
+    let paymentEdit: string | undefined;
+    if (b.payment !== undefined) {
+      const rawPay = String(b.payment || '').trim() || 'pix';
+      const chunks = rawPay.split(',').map((s) => s.trim()).filter(Boolean);
+      const nomes = chunks.map((c) => { const i = c.lastIndexOf(':'); return (i > 0 ? c.slice(0, i) : c).trim(); });
+      const formas = ['pix', 'dinheiro', 'debito', 'credito', 'em_aberto'];
+      if (chunks.length === 0 || nomes.some((n) => !formas.includes(n))) {
+        return NextResponse.json({ error: 'Forma de pagamento inválida — use PIX, dinheiro, débito ou crédito.' }, { status: 400 });
+      }
+      if (nomes.includes('em_aberto')) {
+        if (chunks.length > 1) {
+          return NextResponse.json({ error: 'Em aberto só pode ser usado como forma única — escolha PIX, dinheiro, débito ou crédito para cada parte.' }, { status: 400 });
+        }
+        if (order.paidAt) {
+          return NextResponse.json({ error: 'Este pedido já está pago — escolha PIX, dinheiro, débito ou crédito.' }, { status: 400 });
+        }
+      }
+      paymentEdit = rawPay;
+    }
+
     const newItems = (b.items || []).map((it: any) => ({
       productId: it.productId || '', name: String(it.name || ''),
       qty: Math.max(1, Number(it.qty || 1)), unitPrice: Number(it.unitPrice || 0),
@@ -429,7 +452,7 @@ async function handlePost(req: Request) {
       customerName: b.customerName !== undefined ? String(b.customerName) : order.customerName,
       customerPhone: b.customerPhone !== undefined ? String(b.customerPhone) : order.customerPhone,
       addressText: b.addressText !== undefined ? String(b.addressText) : order.addressText,
-      type, payment: b.payment !== undefined ? String(b.payment) : order.payment,
+      type, payment: paymentEdit !== undefined ? paymentEdit : order.payment,
       changeFor: b.changeFor !== undefined ? (b.changeFor ? Number(b.changeFor) : null) : order.changeFor,
       note: b.note !== undefined ? String(b.note) : order.note,
       subtotal, deliveryFee: fee, discount, total, customerId, cardFee,

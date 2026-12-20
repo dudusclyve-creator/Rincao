@@ -115,6 +115,14 @@ const PAY_METHODS = [
   { id: 'credito', label: 'Crédito' },
 ];
 
+// Formas exibidas no Editar pedido: inclui "Em aberto" para o select mostrar a
+// forma real de um pedido a receber (antes o select não tinha essa opção, mostrava
+// PIX na tela mas o pedido continuava gravado como em_aberto).
+const EDIT_PAY_METHODS = [
+  ...PAY_METHODS,
+  { id: 'em_aberto', label: 'Em aberto' },
+];
+
 // "pix:20,dinheiro:38" -> [{ method: 'pix', amount: 20 }, { method: 'dinheiro', amount: 38 }]
 function parsePayParts(raw: string): { method: string; amount: number }[] {
   return String(raw || '')
@@ -896,12 +904,25 @@ export default function Pedidos() {
         showToast('Informe pelo menos uma forma de pagamento com valor — ou cancele a divisão para usar uma só.', 'error');
         return;
       }
-      // 1 forma -> manda simples (o servidor fecha o valor no total);
-      // 2+ formas -> manda como está e o servidor ajusta a diferença na última parcela,
-      // então adicionar item/trocar valores não bloqueia mais o salvamento.
-      payload.payment = partes.length === 1 ? partes[0].method : payToString(partes);
+      if (partes.length === 1 && partes[0].method === 'em_aberto') {
+        payload.payment = 'em_aberto';
+      } else {
+        const formaReal = (m: string) => PAY_METHODS.some((x) => x.id === m);
+        if (partes.some((p) => !formaReal(p.method))) {
+          showToast('Escolha PIX, dinheiro, débito ou crédito para cada parte — Em aberto só vale quando o pedido inteiro fica a receber.', 'error', 7000);
+          return;
+        }
+        // 1 forma -> manda simples (o servidor fecha o valor no total);
+        // 2+ formas -> manda como está e o servidor ajusta a diferença na última parcela,
+        // então adicionar item/trocar valores não bloqueia mais o salvamento.
+        payload.payment = partes.length === 1 ? partes[0].method : payToString(partes);
+      }
     } else {
       payload.payment = editForm.payment;
+    }
+    if (editOrder.paidAt && String(payload.payment || '').includes('em_aberto')) {
+      showToast('Este pedido já está pago — escolha PIX, dinheiro, débito ou crédito.', 'error', 7000);
+      return;
     }
     try {
       const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -1268,7 +1289,9 @@ export default function Pedidos() {
                           } else {
                             setEditSplit(true);
                             setEditCardFeeOn(false);
-                            setEditPayments([{ method: editForm.payment || 'pix', amount: baseTotal }]);
+                            // dividir um pedido "em aberto" já começa com uma forma real
+                            const primeira = editForm.payment && editForm.payment !== 'em_aberto' ? editForm.payment : 'pix';
+                            setEditPayments([{ method: primeira, amount: baseTotal }]);
                           }
                         }}
                         className="text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all hover:scale-105"
@@ -1291,7 +1314,7 @@ export default function Pedidos() {
                           }}
                           className="w-full px-3 py-2.5 rounded-xl text-[13px] outline-none" style={inputStyle}
                         >
-                          {PAY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                          {EDIT_PAY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                         </select>
                         {cardFeePctBase > 0 && (
                           <div
@@ -1338,7 +1361,7 @@ export default function Pedidos() {
                               onChange={(e) => setEditPayments((arr) => arr.map((x, i) => (i === idx ? { ...x, method: e.target.value } : x)))}
                               className="w-28 px-2 py-2.5 rounded-xl text-xs font-bold outline-none" style={inputStyle}
                             >
-                              {PAY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                              {EDIT_PAY_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                             </select>
                             <div className="relative flex-1">
                               <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500">R$</span>
@@ -1362,6 +1385,13 @@ export default function Pedidos() {
                           </div>
                         ))}
 
+                        {editPayments.some((p) => p.method === 'em_aberto') && (
+                          <p className="text-[10px] font-bold leading-snug" style={{ color: '#fb7185' }}>
+                            {editPayments.length > 1
+                              ? 'Em aberto só vale para o pedido inteiro — escolha PIX, dinheiro, débito ou crédito para cada parte.'
+                              : 'Com Em aberto o pedido continua a receber. Para receber agora, escolha PIX, dinheiro, débito ou crédito.'}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"

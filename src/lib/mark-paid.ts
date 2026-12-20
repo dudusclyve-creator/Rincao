@@ -53,7 +53,24 @@ export async function markOrderPaid(orderId: string, rawMethod: string, rawMoeda
   if (!order) return { ok: false, error: 'Pedido nao encontrado', status: 404 };
   if (order.paidAt) return { ok: true, alreadyPaid: true, number: order.number, amount: Number(order.total || 0) };
 
-  const payStr = String(order.payment || '');
+  const rawPayStr = String(order.payment || '');
+  // Pedido dividido com parte "em_aberto" (ex.: "em_aberto:90,dinheiro:1"):
+  // ao receber, a parte em aberto entra na forma escolhida pelo operador
+  // (PIX, dinheiro, débito ou crédito) e a forma do pedido é limpa — nunca
+  // grava "em_aberto" nos pagamentos nem no caixa.
+  const formaEmAberto = method || 'dinheiro';
+  const payStr = rawPayStr
+    .split(',')
+    .map((part) => {
+      const p = part.trim();
+      if (!p) return '';
+      const i = p.lastIndexOf(':');
+      const nome = (i > 0 ? p.slice(0, i) : p).trim();
+      if (nome === 'em_aberto') return i > 0 ? `${formaEmAberto}${p.slice(i)}` : formaEmAberto;
+      return p;
+    })
+    .filter(Boolean)
+    .join(',');
   const split = payStr.includes(',');
   const saleTotal = saleValue(order);
   const splitParts = split ? parsePayments(payStr, saleTotal) : [];
@@ -112,7 +129,7 @@ export async function markOrderPaid(orderId: string, rawMethod: string, rawMoeda
       where: { id: order.id, paidAt: null },
       data: {
         paidAt: new Date(),
-        ...(split ? {} : { payment: pay }),
+        ...(split ? (payStr !== rawPayStr ? { payment: payStr } : {}) : { payment: pay }),
         cardFee: split ? Number(order.cardFee || 0) : (isCard ? Number(order.cardFee || 0) : 0),
         total,
         note: notaFinal,
