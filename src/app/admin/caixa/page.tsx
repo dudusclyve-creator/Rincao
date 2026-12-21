@@ -454,8 +454,7 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
                 {formatarPesoUruguaio(informedUyu)} = {BRL(informedUyu / cambio)} · câmbio 1 R$ = {cambio} $U
               </p>
             )}
-            {contado > 0 && (
-              <div className="mt-2 space-y-1">
+            <div className="mt-2 space-y-1">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs text-gray-400">Total contado</span>
                   <span className="text-sm font-black text-white">{BRL(contado)}</span>
@@ -483,17 +482,16 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
                   </>
                 )}
               </div>
-            )}
-          </div>
+            </div>
 
           <div className="flex gap-2">
             <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af' }}>Cancelar</button>
-            <button disabled={contado <= 0} onClick={() => onConfirm(contado, tablePayment, informed, informedUyu)}
+            <button onClick={() => onConfirm(contado, tablePayment, informed, informedUyu)}
               className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
               style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
               Fechar caixa
             </button>
-            <button disabled={contado <= 0} onClick={() => onEndTurno(contado, tablePayment, informed, informedUyu)}
+            <button onClick={() => onEndTurno(contado, tablePayment, informed, informedUyu)}
               className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
               style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', boxShadow: '0 4px 20px rgba(245,158,11,0.3)' }}>
               <span className="inline-flex items-center justify-center gap-1.5"><RefreshCw size={13} /> Encerrar turno</span>
@@ -513,7 +511,11 @@ function SuccessModal({ expected, informed, diff, informedUyu, uyuPorReal, drive
           {diff >= 0 ? <CheckCircle2 size={28} className="text-green-400" /> : <AlertTriangle size={28} className="text-red-400" />}
         </div>
         <h3 className="text-base font-black text-white mb-1">{diff >= 0 ? 'Caixa fechado!' : 'Caixa fechado com diferença'}</h3>
-        <p className="text-xs text-gray-400 mb-4">{diff >= 0 ? 'Sobra de caixa' : 'Falta no caixa'} de <span className={`font-black ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diff))}</span></p>
+        <p className="text-xs text-gray-400 mb-4">
+          {Math.abs(diff) < 0.005
+            ? 'Gaveta conferida, sem diferença.'
+            : <>{diff > 0 ? 'Sobra' : 'Falta'} de <span className={`font-black ${diff > 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diff))}</span></>}
+        </p>
         {closedTables ? <p className="text-[11px] text-amber-400 font-bold mb-3 flex items-center gap-1"><Archive size={11} /> {closedTables} mesa(s) fechada(s) automaticamente</p> : null}
         <div className="space-y-1.5 mb-4">
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta esperada</span><span className="text-white font-bold">{BRL(expected)}</span></div>
@@ -978,8 +980,10 @@ export default function Caixa() {
     const currentDriverTotal = driverTotal;
     const pending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
     const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
-    await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'new_turno' }) });
+    const t = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'new_turno' }) }).then((x) => x.json()).catch(() => null);
     playCashSound();
+    if (t?.error) showToast(t.error, 'error', 6000);
+    else if (t?.storeClosed) showToast('Turno encerrado — loja fechada automaticamente', 'success', 5000);
     setShowCloseModal(false);
     setDriverTotal(0);
     setDriverBreakdown([]);

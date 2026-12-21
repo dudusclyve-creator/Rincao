@@ -267,8 +267,12 @@ export async function POST(req: Request) {
     const turno = await prisma.setting.findUnique({ where: { key: 'turno_number' } });
     const nextTurno = (Number(turno?.value || 1)) + 1;
     await prisma.setting.upsert({ where: { key: 'turno_number' }, update: { value: String(nextTurno) }, create: { key: 'turno_number', value: String(nextTurno) } });
-    await prisma.notification.create({ data: { kind: 'turno', text: `Novo turno #${nextTurno} iniciado` } });
-    return NextResponse.json({ turno: nextTurno });
+    // Encerrar o turno também fecha a loja: o próximo turno só abre o caixa
+    // quando o operador abrir de novo, e o cardápio não aceita pedidos enquanto
+    // a loja estiver fechada.
+    await prisma.restaurant.update({ where: { id: 'single' }, data: { isOpenManual: false } }).catch(() => null);
+    await prisma.notification.create({ data: { kind: 'turno', text: `Novo turno #${nextTurno} iniciado — loja fechada automaticamente` } });
+    return NextResponse.json({ turno: nextTurno, storeClosed: true });
   }
   return NextResponse.json({ error: 'acao invalida' }, { status: 400 });
 }
