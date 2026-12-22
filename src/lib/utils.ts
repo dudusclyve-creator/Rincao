@@ -532,9 +532,18 @@ export function cashReceiptText(o: {
   // gaveta separada por moeda (pesos uruguaios) e contagem informada em pesos
   cashReais?: number;
   cashPesos?: number;
-  // parte em pesos das vendas em dinheiro (mostra a soma nas duas moedas)
-  dinheiroPesos?: number;
+  // reais e pesos contabilizados separadamente (sem converter um no outro)
+  initialBrl?: number;
+  initialUyu?: number;
+  expectedBrl?: number;
+  expectedUyu?: number;
+  informedBrl?: number;
   informedUyu?: number;
+  diffBrl?: number;
+  diffUyu?: number;
+  // dinheiro das formas de pagamento separado por moeda
+  dinheiroReais?: number;
+  dinheiroPesos?: number;
   uyuPorReal?: number;
   driverTotal?: number;
   orderNumbers?: number[];
@@ -597,7 +606,12 @@ export function cashReceiptText(o: {
   out.push(c('Fechamento:'));
   out.push(c(`  ${o.closedAt}`));
   out.push(line);
-  rowWrap('Valor inicial', BRL(o.initial)).forEach((l) => out.push(l));
+  if (o.initialBrl !== undefined || o.initialUyu !== undefined) {
+    rowWrap('Valor inicial em reais', BRL(o.initialBrl ?? 0)).forEach((l) => out.push(l));
+    if ((o.initialUyu || 0) > 0) rowWrap('Valor inicial em pesos', formatarPesoUruguaio(o.initialUyu || 0)).forEach((l) => out.push(l));
+  } else {
+    rowWrap('Valor inicial', BRL(o.initial)).forEach((l) => out.push(l));
+  }
   rowWrap('Vendas', BRL(o.vendas)).forEach((l) => out.push(l));
   if (o.orderNumbers && o.orderNumbers.length > 0) {
     out.push(c(`  Pedidos (#${o.orderNumbers[0]}-${o.orderNumbers[o.orderNumbers.length - 1]})`));
@@ -631,19 +645,34 @@ export function cashReceiptText(o: {
   if (o.trocosPix && o.trocosPix > 0) rowWrap('Troco em PIX (gaveta)', BRL(o.trocosPix)).forEach((l) => out.push(l));
   if (o.taxas && o.taxas > 0) rowWrap('Taxas Mercado Pago', '-' + BRL(o.taxas)).forEach((l) => out.push(l));
   out.push(line);
-  rowWrap('GAVETA (DINHEIRO)', BRL(o.expected)).forEach((l) => out.push(l));
-  if (o.cashPesos && o.cashPesos > 0) {
-    rowWrap('  em reais', BRL(o.cashReais || 0)).forEach((l) => out.push(l));
-    rowWrap('  em pesos', formatarPesoUruguaio(o.cashPesos)).forEach((l) => out.push(l));
+  if (o.expectedBrl !== undefined || o.expectedUyu !== undefined) {
+    rowWrap('GAVETA EM REAIS', BRL(o.expectedBrl ?? 0)).forEach((l) => out.push(l));
+    rowWrap('GAVETA EM PESOS', formatarPesoUruguaio(o.expectedUyu ?? 0)).forEach((l) => out.push(l));
+  } else {
+    rowWrap('GAVETA (DINHEIRO)', BRL(o.expected)).forEach((l) => out.push(l));
+    if (o.cashPesos && o.cashPesos > 0) {
+      rowWrap('  em reais', BRL(o.cashReais || 0)).forEach((l) => out.push(l));
+      rowWrap('  em pesos', formatarPesoUruguaio(o.cashPesos)).forEach((l) => out.push(l));
+    }
   }
   if (o.totalExpected !== undefined) rowWrap('Total geral', BRL(o.totalExpected)).forEach((l) => out.push(l));
-  rowWrap('INFORMADO', BRL(o.informed)).forEach((l) => out.push(l));
-  if (o.informedUyu && o.informedUyu > 0) {
-    const rate = o.uyuPorReal && o.uyuPorReal > 0 ? o.uyuPorReal : 10;
-    rowWrap('  contado em pesos', formatarPesoUruguaio(o.informedUyu)).forEach((l) => out.push(l));
-    rowWrap('  pesos em reais', BRL(o.informedUyu / rate)).forEach((l) => out.push(l));
+  if (o.informedBrl !== undefined || o.informedUyu !== undefined) {
+    rowWrap('INFORMADO EM REAIS', BRL(o.informedBrl ?? 0)).forEach((l) => out.push(l));
+    rowWrap('INFORMADO EM PESOS', formatarPesoUruguaio(o.informedUyu ?? 0)).forEach((l) => out.push(l));
+  } else {
+    rowWrap('INFORMADO', BRL(o.informed)).forEach((l) => out.push(l));
+    if (o.informedUyu && o.informedUyu > 0) {
+      rowWrap('  contado em pesos', formatarPesoUruguaio(o.informedUyu)).forEach((l) => out.push(l));
+    }
   }
-  rowWrap('DIFERENCA', (o.diff >= 0 ? '+' : '') + BRL(o.diff)).forEach((l) => out.push(l));
+  if (o.diffBrl !== undefined || o.diffUyu !== undefined) {
+    const dBrl = Number(o.diffBrl || 0);
+    const dUyu = Number(o.diffUyu || 0);
+    rowWrap('DIFERENCA EM REAIS', `${dBrl >= 0 ? '+' : ''}${BRL(dBrl)}`).forEach((l) => out.push(l));
+    rowWrap('DIFERENCA EM PESOS', `${dUyu >= 0 ? '+' : '-'}${formatarPesoUruguaio(Math.abs(dUyu))}`).forEach((l) => out.push(l));
+  } else {
+    rowWrap('DIFERENCA', (o.diff >= 0 ? '+' : '') + BRL(o.diff)).forEach((l) => out.push(l));
+  }
   if (o.driverTotal && o.driverTotal > 0) {
     const pend = o.driverBreakdown && o.driverBreakdown.length > 0
       ? o.driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0)
@@ -657,13 +686,15 @@ export function cashReceiptText(o: {
   out.push(line);
   out.push(c('Formas de pagamento:'));
   Object.entries(o.byMethod).forEach(([k, v]) => {
-    rowWrap(`  ${k.toUpperCase()}`, BRL(v)).forEach((l) => out.push(l));
-    // dinheiro pode ter entrado em reais e em pesos: abre a soma nas duas moedas
+    // dinheiro pode ter entrado em reais e em pesos: linhas separadas, sem somar
     if (k === 'dinheiro' && o.dinheiroPesos && o.dinheiroPesos > 0) {
       const rate = o.uyuPorReal && o.uyuPorReal > 0 ? o.uyuPorReal : 10;
-      rowWrap('    em reais', BRL(Math.max(0, v - o.dinheiroPesos / rate))).forEach((l) => out.push(l));
-      rowWrap('    em pesos', formatarPesoUruguaio(o.dinheiroPesos)).forEach((l) => out.push(l));
+      const reais = o.dinheiroReais !== undefined ? o.dinheiroReais : Math.max(0, v - o.dinheiroPesos / rate);
+      rowWrap('  DINHEIRO EM REAIS', BRL(reais)).forEach((l) => out.push(l));
+      rowWrap('  DINHEIRO EM PESOS', formatarPesoUruguaio(o.dinheiroPesos)).forEach((l) => out.push(l));
+      return;
     }
+    rowWrap(`  ${k.toUpperCase()}`, BRL(v)).forEach((l) => out.push(l));
   });
   out.push(line);
   out.push(center('Obrigado pela preferencia!'));

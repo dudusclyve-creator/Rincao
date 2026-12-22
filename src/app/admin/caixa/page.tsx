@@ -169,43 +169,62 @@ function registerTotals(movs: any[], initial: number) {
   };
 }
 
-// Separa o dinheiro físico da gaveta entre reais e pesos uruguaios.
+// Quanto uma movimentação mexeu no dinheiro físico, já separado por moeda.
 // - venda: a observação do pedido diz se o cliente pagou em pesos
 // - movimento manual: a parte em pesos fica anotada no motivo "(N $U)"
+// - troco em PIX: o dinheiro recebido fica na gaveta (reais)
+// - troco em dinheiro: sai da gaveta (reais)
+function parteDinheiroEmMoedas(m: any, cambio: number): { reais: number; pesos: number } {
+  const amount = Number(m.amount || 0);
+  // a parte em dinheiro pode ser só uma fração (pagamento dividido com PIX)
+  const cash = cashPortion(m);
+  const isCash = cash > 0;
+  if (m.kind === 'troco' && !isCash) return { reais: amount, pesos: 0 };
+  if (!isCash) return { reais: 0, pesos: 0 };
+  if (m.kind === 'troco') return { reais: -amount, pesos: 0 };
+  if (!['venda', 'entrada', 'suprimento', 'sangria', 'saida'].includes(m.kind)) return { reais: 0, pesos: 0 };
+  const sinal = ['venda', 'entrada', 'suprimento'].includes(m.kind) ? 1 : -1;
+  const moeda = moedaDaNota(m.orderNote);
+  if (moeda) {
+    const rate = moeda.rate > 0 ? moeda.rate : cambio;
+    const equiv = Math.min(cash, moeda.totalUyu / rate);
+    return { reais: sinal * Math.max(0, cash - equiv), pesos: sinal * moeda.totalUyu };
+  }
+  const p = pesosDoTexto(m.reason);
+  if (p > 0) {
+    return { reais: sinal * Math.max(0, cash - p / cambio), pesos: sinal * p };
+  }
+  return { reais: sinal * cash, pesos: 0 };
+}
+
+// Separa o dinheiro físico da gaveta entre reais e pesos uruguaios.
 // - fundo de abertura: initialUyu guardado no Setting do caixa
 function dinheiroPorMoeda(movs: any[], uyuPorReal: number, initial = 0, initialUyu = 0) {
   const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
   let pesos = Math.max(0, Number(initialUyu) || 0);
   let reais = Math.max(0, Number(initial) - (pesos ? pesos / cambio : 0));
   for (const m of movs || []) {
-    // a parte em dinheiro pode ser só uma fração (pagamento dividido com PIX)
-    const cash = cashPortion(m);
-    const isCash = cash > 0;
-    // troco enviado em PIX: o dinheiro recebido do cliente fica na gaveta (reais)
-    if (m.kind === 'troco' && !isCash) { reais += Number(m.amount || 0); continue; }
-    if (!isCash) continue;
-    const sinal = ['venda', 'entrada', 'suprimento'].includes(m.kind) ? 1 : -1;
-    const moeda = moedaDaNota(m.orderNote);
-    if (moeda) { pesos += sinal * moeda.totalUyu; continue; }
-    const p = pesosDoTexto(m.reason);
-    pesos += sinal * p;
-    reais += sinal * Math.max(0, cash - (p ? p / cambio : 0));
+    const p = parteDinheiroEmMoedas(m, cambio);
+    reais += p.reais;
+    pesos += p.pesos;
   }
   const round = (v: number) => Math.round(v * 100) / 100;
   return { reais: round(reais), pesos: round(pesos) };
 }
 
-// Quanto do dinheiro das vendas entrou em pesos uruguaios. O restante do valor
-// da forma "Dinheiro" entrou em reais (o total em R$ já converte os pesos).
-function pesosDasVendas(movs: any[]) {
-  let pesos = 0;
+// Dinheiro das formas de pagamento (vendas, sangrias/saídas e trocos), sem o
+// fundo inicial: é a variação que aparece em "Vendas por pagamento".
+function dinheiroDasFormas(movs: any[], uyuPorReal: number) {
+  const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
+  let reais = 0, pesos = 0;
   for (const m of movs || []) {
-    if (m.kind !== 'venda') continue;
-    if (!String(m.method || '').includes('dinheiro')) continue;
-    const moeda = moedaDaNota(m.orderNote);
-    pesos += moeda ? moeda.totalUyu : pesosDoTexto(m.reason);
+    if (!['venda', 'sangria', 'saida', 'troco'].includes(m.kind)) continue;
+    const p = parteDinheiroEmMoedas(m, cambio);
+    reais += p.reais;
+    pesos += p.pesos;
   }
-  return Math.round(pesos * 100) / 100;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return { reais: round(reais), pesos: round(pesos) };
 }
 
 // Mantém o nome do motoboy no motivo para o caixa reconhecer o que já foi pago.
@@ -334,16 +353,21 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
   const totals = useMemo(() => registerTotals(data.open.movements, Number(data.open.initial || 0)), [data]);
   const byMethod = totals.byMethod;
 
-  // o operador conta a gaveta em reais e em pesos; o total é convertido pelo
-  // câmbio atual e comparado só com a gaveta (dinheiro), nunca com o total geral
+  // reais e pesos são conferidos separadamente, sem converter um no outro
   const contado = Math.round((informed + informedUyu / cambio) * 100) / 100;
   const dinheiro = dinheiroPorMoeda(data.open.movements, cambio, Number(data.open.initial || 0), Number(data.open.initialUyu || 0));
+  const formasDinheiro = dinheiroDasFormas(data.open.movements || [], cambio);
   const tableCash = tablePayment === 'dinheiro' ? openTables.total : 0;
   const gavetaWithTables = Math.round((totals.gaveta + tableCash) * 100) / 100;
   const gavetaPesos = dinheiro.pesos;
   const gavetaReais = Math.round((dinheiro.reais + tableCash) * 100) / 100;
   const totalWithTables = totals.total + openTables.total;
   const diff = Math.round((contado - gavetaWithTables) * 100) / 100;
+  const diffBrl = Math.round((informed - gavetaReais) * 100) / 100;
+  const diffUyu = Math.round((informedUyu - gavetaPesos) * 100) / 100;
+  const initialUyu = Number(data.open.initialUyu || 0);
+  const initialBrl = Math.max(0, Math.round((Number(data.open.initial || 0) - initialUyu / cambio) * 100) / 100);
+  const conferido = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
@@ -362,7 +386,8 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
           <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
             <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Resumo do caixa</p>
             <div className="space-y-1.5">
-              <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial</span><span className="text-white font-bold">{BRL(data.open.initial)}</span></div>
+              <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial em reais</span><span className="text-white font-bold">{BRL(initialBrl)}</span></div>
+              {initialUyu > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(initialUyu)}</span></div>}
               <div className="flex justify-between text-xs"><span className="text-gray-400">Vendas (todas as formas)</span><span className="text-green-400 font-bold">+{BRL(totals.vendas)}</span></div>
               {totals.entradas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Suprimentos</span><span className="text-blue-400 font-bold">+{BRL(totals.entradas)}</span></div>}
               {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
@@ -376,7 +401,10 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
                 <span className="text-gray-400">Total geral (todas as formas)</span><span className="text-gray-300 font-bold">{BRL(totalWithTables)}</span>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-gray-300 font-bold">Gaveta (dinheiro)</span><span className="text-white font-black">{BRL(gavetaWithTables)}</span>
+                <span className="text-gray-300 font-bold">Gaveta em reais</span><span className="text-white font-black">{BRL(gavetaReais)}</span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-gray-300 font-bold">Gaveta em pesos</span><span className="text-sky-400 font-black">{formatarPesoUruguaio(gavetaPesos)}</span>
               </div>
               {driverPending > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
             </div>
@@ -409,6 +437,27 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
                 const Icon = p.icon;
                 const val = byMethod[p.id] || 0;
                 if (val === 0) return null;
+                if (p.id === 'dinheiro' && formasDinheiro.pesos > 0) {
+                  // dinheiro recebido em reais e em pesos: linhas separadas, sem somar
+                  return (
+                    <div key={p.id} className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Icon size={12} style={{ color: p.color }} />
+                          <span className="text-xs text-gray-400">Dinheiro em reais</span>
+                        </div>
+                        <span className="text-xs font-bold" style={{ color: p.color }}>{BRL(formasDinheiro.reais)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Icon size={12} style={{ color: '#38bdf8' }} />
+                          <span className="text-xs text-gray-400">Dinheiro em pesos</span>
+                        </div>
+                        <span className="text-xs font-bold" style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(formasDinheiro.pesos)}</span>
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <div key={p.id} className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -449,38 +498,30 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
                 placeholder="Contado em pesos (opcional)" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
                 style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
             </div>
-            {informedUyu > 0 && (
-              <p className="text-[10px] text-gray-500 mt-1 px-1">
-                {formatarPesoUruguaio(informedUyu)} = {BRL(informedUyu / cambio)} · câmbio 1 R$ = {cambio} $U
-              </p>
+            {conferido && (
+              <p className="text-[10px] text-green-400 font-bold mt-1 px-1">Gaveta conferida, sem diferença.</p>
             )}
             <div className="mt-2 space-y-1">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs text-gray-400">Total contado</span>
-                  <span className="text-sm font-black text-white">{BRL(contado)}</span>
+                  <span className="text-xs text-gray-400">Contado em reais</span>
+                  <span className="text-sm font-black text-white">{BRL(informed)}</span>
                 </div>
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs text-gray-400">Diferença na gaveta</span>
-                  <span className={`text-sm font-black ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                    {diff >= 0 ? '+' : ''}{BRL(diff)}
+                  <span className="text-xs text-gray-400">Contado em pesos</span>
+                  <span className="text-sm font-black text-sky-400">{formatarPesoUruguaio(informedUyu)}</span>
+                </div>
+                <div className="flex items-center justify-between px-1 pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                  <span className="text-xs text-gray-400">Diferença em reais</span>
+                  <span className={`text-sm font-black ${diffBrl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {diffBrl >= 0 ? '+' : ''}{BRL(diffBrl)}
                   </span>
                 </div>
-                {(informed > 0 || informedUyu > 0) && (
-                  <>
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[11px] text-gray-500">Em reais (contado {BRL(informed)} × gaveta {BRL(gavetaReais)})</span>
-                      <span className={`text-[11px] font-bold ${informed - gavetaReais >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                        {BRL(informed - gavetaReais)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[11px] text-gray-500">Em pesos (contado {formatarPesoUruguaio(informedUyu)} × gaveta {formatarPesoUruguaio(gavetaPesos)})</span>
-                      <span className={`text-[11px] font-bold ${informedUyu - gavetaPesos >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                        {formatarPesoUruguaio(informedUyu - gavetaPesos)}
-                      </span>
-                    </div>
-                  </>
-                )}
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs text-gray-400">Diferença em pesos</span>
+                  <span className={`text-sm font-black ${diffUyu >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {diffUyu >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyu))}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -503,29 +544,35 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
   );
 }
 
-function SuccessModal({ expected, informed, diff, informedUyu, uyuPorReal, driverPending, closedTables, onClose, onPrint }: { expected: number; informed: number; diff: number; informedUyu?: number; uyuPorReal?: number; driverPending: number; closedTables?: number; onClose: () => void; onPrint: () => void }) {
+function SuccessModal({ expectedBrl, expectedUyu, informedBrl, informedUyu, diffBrl, diffUyu, driverPending, closedTables, onClose, onPrint }: { expectedBrl: number; expectedUyu: number; informedBrl: number; informedUyu: number; diffBrl: number; diffUyu: number; driverPending: number; closedTables?: number; onClose: () => void; onPrint: () => void }) {
+  const ok = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005;
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl p-6 text-center" style={{ background: '#1e1828', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: diff >= 0 ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)' }}>
-          {diff >= 0 ? <CheckCircle2 size={28} className="text-green-400" /> : <AlertTriangle size={28} className="text-red-400" />}
+        <div className="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style={{ background: ok ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)' }}>
+          {ok ? <CheckCircle2 size={28} className="text-green-400" /> : <AlertTriangle size={28} className="text-red-400" />}
         </div>
-        <h3 className="text-base font-black text-white mb-1">{diff >= 0 ? 'Caixa fechado!' : 'Caixa fechado com diferença'}</h3>
+        <h3 className="text-base font-black text-white mb-1">{ok ? 'Caixa fechado!' : 'Caixa fechado com diferença'}</h3>
         <p className="text-xs text-gray-400 mb-4">
-          {Math.abs(diff) < 0.005
-            ? 'Gaveta conferida, sem diferença.'
-            : <>{diff > 0 ? 'Sobra' : 'Falta'} de <span className={`font-black ${diff > 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diff))}</span></>}
+          {ok ? 'Gaveta conferida, sem diferença.' : (
+            <span className="space-y-1 block">
+              {Math.abs(diffBrl) >= 0.005 && (
+                <span className="block">Em reais: {diffBrl > 0 ? 'sobra' : 'falta'} de <span className={`font-black ${diffBrl > 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diffBrl))}</span></span>
+              )}
+              {Math.abs(diffUyu) >= 0.005 && (
+                <span className="block">Em pesos: {diffUyu > 0 ? 'sobra' : 'falta'} de <span className={`font-black ${diffUyu > 0 ? 'text-green-400' : 'text-red-400'}`}>{formatarPesoUruguaio(Math.abs(diffUyu))}</span></span>
+              )}
+            </span>
+          )}
         </p>
         {closedTables ? <p className="text-[11px] text-amber-400 font-bold mb-3 flex items-center gap-1"><Archive size={11} /> {closedTables} mesa(s) fechada(s) automaticamente</p> : null}
         <div className="space-y-1.5 mb-4">
-          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta esperada</span><span className="text-white font-bold">{BRL(expected)}</span></div>
-          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Informado</span><span className="text-white font-bold">{BRL(informed)}</span></div>
-          {informedUyu && informedUyu > 0 ? (
-            <div className="flex justify-between text-xs px-2">
-              <span className="text-gray-400">Contado em pesos</span>
-              <span className="text-sky-400 font-bold">{formatarPesoUruguaio(informedUyu)} <span className="text-gray-500">= {BRL(informedUyu / (uyuPorReal && uyuPorReal > 0 ? uyuPorReal : 10))}</span></span>
-            </div>
-          ) : null}
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta em reais</span><span className="text-white font-bold">{BRL(expectedBrl)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(expectedUyu)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Contado em reais</span><span className="text-white font-bold">{BRL(informedBrl)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Contado em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(informedUyu)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Diferença em reais</span><span className={`font-bold ${diffBrl >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diffBrl >= 0 ? '+' : ''}{BRL(diffBrl)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Diferença em pesos</span><span className={`font-bold ${diffUyu >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diffUyu >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyu))}</span></div>
           {driverPending > 0 && <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
         </div>
         <div className="flex gap-2">
@@ -898,8 +945,8 @@ export default function Caixa() {
   const dinheiroGaveta = dinheiroPorMoeda(data.open?.movements || [], uyuPorReal, Number(data.open?.initial || 0), Number(data.open?.initialUyu || 0));
   // câmbio usado só para mostrar quanto os pesos valem em reais na tela
   const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
-  // parte em pesos das vendas em dinheiro (o resto da forma "Dinheiro" é em reais)
-  const pesosVendas = data.open ? pesosDasVendas(data.open.movements) : 0;
+  // dinheiro das formas de pagamento separado em reais e pesos (sem somar)
+  const dinheiroFormas = data.open ? dinheiroDasFormas(data.open.movements || [], cambio) : { reais: 0, pesos: 0 };
 
   const printClose = (h: any) => {
     const t = registerTotals(h.movements || [], Number(h.initial || 0));
@@ -908,16 +955,26 @@ export default function Caixa() {
     const informed = h.informed || expected;
     const rate = Number(h.rate || h.initialRate || uyuPorReal) || 10;
     const dinheiro = dinheiroPorMoeda(h.movements || [], rate, Number(h.initial || 0), Number(h.initialUyu || 0));
+    const formas = dinheiroDasFormas(h.movements || [], rate);
     const byMethod: Record<string, number> = t.byMethod;
     const snapDay: any = (h as any).dayDelivery;
+    const inicialUyu = Number(h.initialUyu || 0);
+    const inicialBrl = Math.max(0, Math.round((Number(h.initial || 0) - inicialUyu / rate) * 100) / 100);
+    const informadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
+    const informadoBrl = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
     const text = cashReceiptText({
       store: 'Rincão Lanches', operator: h.operator,
       openedAt: new Date(h.openedAt).toLocaleString('pt-BR'),
       closedAt: h.closedAt ? new Date(h.closedAt).toLocaleString('pt-BR') : '—',
-      initial: h.initial || 0, vendas, entradas, saidas, taxas, expected, totalExpected: t.total, informed, diff: informed - expected,
+      initial: h.initial || 0, initialBrl: inicialBrl, initialUyu: inicialUyu,
+      vendas, entradas, saidas, taxas, expected, totalExpected: t.total, informed, diff: informed - expected,
+      expectedBrl: dinheiro.reais, expectedUyu: dinheiro.pesos,
+      informedBrl: informadoBrl, informedUyu: informadoUyu,
+      diffBrl: Math.round((informadoBrl - dinheiro.reais) * 100) / 100,
+      diffUyu: Math.round((informadoUyu - dinheiro.pesos) * 100) / 100,
       byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
       trocosPix: t.trocosPix,
-      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, dinheiroPesos: pesosDasVendas(h.movements || []), informedUyu: Number(h.informedUyu ?? h.closeMeta?.countedUyu ?? 0), uyuPorReal: rate,
+      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, dinheiroReais: formas.reais, dinheiroPesos: formas.pesos, uyuPorReal: rate,
       orderNumbers: (h as any).orderNumbers ?? turnoOrderNumbers,
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
       deliveryDayCount: snapDay ? snapDay.count : dayDelivery.count,
@@ -970,7 +1027,7 @@ export default function Caixa() {
     const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
     playCashSound();
     setShowCloseModal(false);
-    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
+    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, informedBrl: r?.informedBrl ?? informedBrl, expectedBrl: r?.expectedBrl ?? 0, expectedUyu: r?.expectedUyu ?? 0, diffBrl: r?.diffBrl ?? 0, diffUyu: r?.diffUyu ?? 0, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
     setOpenTables({ count: 0, total: 0 });
     await load();
   };
@@ -987,7 +1044,7 @@ export default function Caixa() {
     setShowCloseModal(false);
     setDriverTotal(0);
     setDriverBreakdown([]);
-    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
+    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, informedBrl: r?.informedBrl ?? informedBrl, expectedBrl: r?.expectedBrl ?? 0, expectedUyu: r?.expectedUyu ?? 0, diffBrl: r?.diffBrl ?? 0, diffUyu: r?.diffUyu ?? 0, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
     setOpenTables({ count: 0, total: 0 });
     await load();
   };
@@ -1077,7 +1134,11 @@ export default function Caixa() {
                   const byMethodH: Record<string, number> = t.byMethod;
                   const rateH = Number(h.initialRate || uyuPorReal) || 10;
                   const dinheiroH = dinheiroPorMoeda(h.movements || [], rateH, Number(h.initial || 0), Number(h.initialUyu || 0));
-                  const contadoUyu = Number(h.closeMeta?.countedUyu || 0);
+                  const formasH = dinheiroDasFormas(h.movements || [], rateH);
+                  const contadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
+                  const contadoReais = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
+                  const diffReaisH = Math.round((contadoReais - dinheiroH.reais) * 100) / 100;
+                  const diffUyuH = Math.round((contadoUyu - dinheiroH.pesos) * 100) / 100;
 
                   return (
                     <div key={h.id} className="rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
@@ -1122,12 +1183,24 @@ export default function Caixa() {
                               const val = byMethodH[p.id] || 0;
                               if (val === 0) return null;
                               const Icon = p.icon;
+                              if (p.id === 'dinheiro' && formasH.pesos > 0) {
+                                return (
+                                  <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
+                                    <Icon size={8} />Dinheiro em reais: {BRL(formasH.reais)}
+                                  </span>
+                                );
+                              }
                               return (
                                 <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
                                   <Icon size={8} />{p.label}: {BRL(val)}
                                 </span>
                               );
                             })}
+                            {formasH.pesos > 0 && (
+                              <span className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
+                                <Coins size={8} />Dinheiro em pesos: {formatarPesoUruguaio(formasH.pesos)}
+                              </span>
+                            )}
                             {extraMethods(byMethodH).map(([k, v]) => (
                               <span key={k} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.06)', color: '#d1d5db' }}>
                                 {k}: {BRL(v)}
@@ -1137,9 +1210,12 @@ export default function Caixa() {
                           {!isOpen && (
                             <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
                               <div className="flex items-center gap-2 text-[11px] flex-wrap">
-                                <span className="text-gray-400">Gaveta: <span className="text-white font-bold">{BRL(expected)}</span>{dinheiroH.pesos > 0 ? <span className="text-sky-400 font-bold"> + {formatarPesoUruguaio(dinheiroH.pesos)}</span> : null}</span>
-                                <span className="text-gray-400">Informado: <span className="text-white font-bold">{BRL(informed)}</span>{contadoUyu > 0 ? <span className="text-sky-400 font-bold"> + {formatarPesoUruguaio(contadoUyu)}</span> : null}</span>
-                                <span className={`font-bold ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diff >= 0 ? 'Sobra' : 'Falta'} {BRL(Math.abs(diff))}</span>
+                                <span className="text-gray-400">Gaveta em reais: <span className="text-white font-bold">{BRL(dinheiroH.reais)}</span></span>
+                                <span className="text-gray-400">Gaveta em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(dinheiroH.pesos)}</span></span>
+                                <span className="text-gray-400">Contado em reais: <span className="text-white font-bold">{BRL(contadoReais)}</span></span>
+                                <span className="text-gray-400">Contado em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(contadoUyu)}</span></span>
+                                <span className={`font-bold ${diffReaisH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. reais: {diffReaisH >= 0 ? '+' : ''}{BRL(diffReaisH)}</span>
+                                <span className={`font-bold ${diffUyuH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. pesos: {diffUyuH >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyuH))}</span>
                               </div>
                               <button onClick={(e) => { e.stopPropagation(); printClose(h); }} className="px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
                                 <span className="inline-flex items-center gap-1"><Printer size={11} /> Imprimir</span>
@@ -1159,7 +1235,7 @@ export default function Caixa() {
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
             <StatCard icon={Wallet} label="Gaveta em reais" value={BRL(dinheiroGaveta.reais)} color="#22c55e" sub="dinheiro físico em R$" />
-            <StatCard icon={Coins} label="Gaveta em pesos" value={formatarPesoUruguaio(dinheiroGaveta.pesos)} color="#38bdf8" sub={`= ${BRL(dinheiroGaveta.pesos / cambio)} · câmbio 1 R$ = ${cambio} $U`} />
+            <StatCard icon={Coins} label="Gaveta em pesos" value={formatarPesoUruguaio(dinheiroGaveta.pesos)} color="#38bdf8" sub="dinheiro físico em $U" />
             <StatCard icon={TrendingUp} label="Vendas" value={BRL(totals.vendas)} color="#3b82f6" />
             <StatCard icon={ArrowDownCircle} label="Suprimentos" value={BRL(totals.entradas)} color="#8b5cf6" sub={`${data.open.movements.filter((m: any) => m.kind === 'suprimento').length} registro(s)`} />
             <StatCard icon={ArrowUpCircle} label="Sangrias" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => m.kind === 'sangria').length} registro(s)`} />
@@ -1197,18 +1273,22 @@ export default function Caixa() {
                   const count = new Set((methodSales[p.id] || []).map((s: any) => s.orderId || s.time)).size;
                   return (
                     <button key={p.id} type="button" onClick={() => setPayMethod(p.id)}
-                      title={`Ver os pedidos pagos em ${p.label} — ${BRL(val)} no caixa${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${p.id === 'dinheiro' && pesosVendas > 0 ? ` (${BRL(Math.max(0, val - pesosVendas / cambio))} em reais + ${formatarPesoUruguaio(pesosVendas)} em pesos)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
+                      title={`Ver os pedidos pagos em ${p.label} — ${p.id === 'dinheiro' && dinheiroFormas.pesos > 0 ? `${BRL(dinheiroFormas.reais)} em reais e ${formatarPesoUruguaio(dinheiroFormas.pesos)} em pesos` : `${BRL(val)} no caixa`}${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
                       className="rounded-xl p-3 text-center pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.97]"
                       style={{ background: `${p.color}08`, border: `1px solid ${p.color}20`, cursor: 'pointer' }}>
                       <Icon size={18} className="mx-auto mb-1.5" style={{ color: p.color }} />
                       <p className="text-[10px] font-bold text-gray-400">{p.label}</p>
-                      <p className="text-sm font-black" style={{ color: p.color }}>{BRL(val)}</p>
-                      {p.id === 'dinheiro' && pesosVendas > 0 ? (
-                        // no dinheiro a soma mistura as duas moedas: mostra quanto
-                        // entrou em reais e quanto entrou em pesos
-                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#9ca3af' }}>
-                          {BRL(Math.max(0, val - pesosVendas / cambio))} + <span style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(pesosVendas)}</span>
-                        </p>
+                      {p.id === 'dinheiro' && dinheiroFormas.pesos > 0 ? (
+                        // reais e pesos entram separados, sem somar um no outro
+                        <>
+                          <p className="text-sm font-black" style={{ color: p.color }}>{BRL(dinheiroFormas.reais)}</p>
+                          <p className="text-sm font-black" style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(dinheiroFormas.pesos)}</p>
+                        </>
+                      ) : (
+                        <p className="text-sm font-black" style={{ color: p.color }}>{BRL(val)}</p>
+                      )}
+                      {p.id === 'dinheiro' && dinheiroFormas.pesos > 0 ? (
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#4b5563' }}>reais e pesos separados</p>
                       ) : fee > 0.005 ? (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#d1d5db' }}>
                           com taxa <span className="font-black">{BRL(val + fee)}</span>
@@ -1369,9 +1449,12 @@ export default function Caixa() {
                 store: 'Rincão Lanches', operator: data.open.operator,
                 openedAt: new Date(data.open.openedAt).toLocaleString('pt-BR'),
                 closedAt: now.toLocaleString('pt-BR'),
-                initial: data.open.initial, vendas: totals.vendas, entradas: totals.entradas,
+                initial: data.open.initial, initialBrl: Math.max(0, Math.round((Number(data.open.initial || 0) - Number(data.open.initialUyu || 0) / cambio) * 100) / 100), initialUyu: Number(data.open.initialUyu || 0),
+                vendas: totals.vendas, entradas: totals.entradas,
                 saidas: totals.saidas + totals.trocosDinheiro, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
-                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, dinheiroPesos: pesosVendas, uyuPorReal, trocosPix: totals.trocosPix,
+                expectedBrl: dinheiroGaveta.reais, expectedUyu: dinheiroGaveta.pesos,
+                informedBrl: dinheiroGaveta.reais, informedUyu: dinheiroGaveta.pesos, diffBrl: 0, diffUyu: 0,
+                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, dinheiroReais: dinheiroFormas.reais, dinheiroPesos: dinheiroFormas.pesos, uyuPorReal, trocosPix: totals.trocosPix,
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
                 movements: data.open.movements || [],
@@ -1393,7 +1476,7 @@ export default function Caixa() {
       )}
 
       {showCloseModal && <CloseModal data={data} driverTotal={driverTotal} driverPending={driverPending} openTables={openTables} uyuPorReal={uyuPorReal} onClose={() => setShowCloseModal(false)} onConfirm={closeCash} onEndTurno={endTurno} />}
-      {closeResult && <SuccessModal expected={closeResult.expected} informed={closeResult.informed} diff={closeResult.diff} informedUyu={closeResult.informedUyu} uyuPorReal={closeResult.rate ?? uyuPorReal} driverPending={closeResult.driverPending ?? 0} closedTables={closeResult.closedTables ?? 0} onClose={() => setCloseResult(null)} onPrint={() => { printClose(closeResult); setCloseResult(null); }} />}
+      {closeResult && <SuccessModal expectedBrl={Number(closeResult.expectedBrl ?? 0)} expectedUyu={Number(closeResult.expectedUyu ?? 0)} informedBrl={Number(closeResult.informedBrl ?? 0)} informedUyu={Number(closeResult.informedUyu ?? 0)} diffBrl={Number(closeResult.diffBrl ?? 0)} diffUyu={Number(closeResult.diffUyu ?? 0)} driverPending={closeResult.driverPending ?? 0} closedTables={closeResult.closedTables ?? 0} onClose={() => setCloseResult(null)} onPrint={() => { printClose(closeResult); setCloseResult(null); }} />}
 
       {/* Modal Motoboys */}
       {showDriverModal && (

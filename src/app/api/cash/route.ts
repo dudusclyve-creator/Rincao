@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
+import { moedaDaNota, pesosDoTexto } from '@/lib/moeda-nota';
 
 // "conferido" do fechamento: o operador vai batendo comanda por comanda e marca
 // cada pedido. Fica guardado por caixa no Setting (não precisa de tabela nova) e
@@ -54,6 +55,47 @@ function expectedOf(initial: number, movements: { kind: string; method: string; 
     else if (m.kind === 'taxa') { total -= amt; }
   }
   return { total: Math.round(total * 100) / 100, cash: Math.round(cash * 100) / 100 };
+}
+
+// Gaveta esperada separada em reais e pesos uruguaios, sem converter um no
+// outro. Usa o marcador MOEDA:UYU do pedido e o "(N $U)" nos movimentos.
+function expectedCashByCurrency(
+  initial: number,
+  initialUyu: number,
+  rate: number,
+  movements: { kind: string; method: string; amount: number; reason?: string | null; orderNote?: string | null }[],
+) {
+  const cambio = rate > 0 ? rate : 10;
+  const inicioPesos = Math.max(0, Number(initialUyu) || 0);
+  let pesos = inicioPesos;
+  let reais = Math.max(0, Number(initial || 0) - inicioPesos / cambio);
+  for (const m of movements || []) {
+    const amt = Number(m.amount || 0);
+    const cash = cashPart(m.method, amt);
+    if (m.kind === 'troco') {
+      if (cash > 0) reais -= amt; else reais += amt;
+      continue;
+    }
+    if (!['venda', 'entrada', 'suprimento', 'sangria', 'saida'].includes(m.kind)) continue;
+    if (cash <= 0) continue;
+    const sinal = ['venda', 'entrada', 'suprimento'].includes(m.kind) ? 1 : -1;
+    const moeda = moedaDaNota(m.orderNote);
+    if (moeda) {
+      const r = moeda.rate > 0 ? moeda.rate : cambio;
+      const equiv = Math.min(cash, moeda.totalUyu / r);
+      pesos += sinal * moeda.totalUyu;
+      reais += sinal * Math.max(0, cash - equiv);
+      continue;
+    }
+    const p = pesosDoTexto(m.reason);
+    if (p > 0) {
+      pesos += sinal * p;
+      reais += sinal * Math.max(0, cash - p / cambio);
+      continue;
+    }
+    reais += sinal * cash;
+  }
+  return { reais: Math.round(reais * 100) / 100, pesos: Math.round(pesos * 100) / 100 };
 }
 
 export async function GET() {
@@ -228,6 +270,12 @@ export async function POST(req: Request) {
     const vendas = movements.filter((m) => m.kind === 'venda').reduce((s, m) => s + m.amount, 0);
     const { total: totalExpected, cash: expected } = expectedOf(open.initial, movements);
     const cashDiff = Math.round((informed - expected) * 100) / 100;
+    const abreRow = await prisma.setting.findUnique({ where: { key: `cashOpenPesos:${open.id}` } }).catch(() => null);
+    let initialUyu = 0;
+    try { initialUyu = Math.max(0, Number(JSON.parse(abreRow?.value || '{}').initialUyu || 0)); } catch { initialUyu = 0; }
+    const esperado = expectedCashByCurrency(open.initial, initialUyu, rate, movements);
+    const diffBrl = Math.round((countedBrl - esperado.reais) * 100) / 100;
+    const diffUyu = Math.round((countedUyu - esperado.pesos) * 100) / 100;
     const r = await prisma.cashRegister.update({ where: { id: open.id }, data: { status: 'fechado', closedAt: new Date(), informed, expected } });
     const closeMeta = {
       countedBrl: Math.round(countedBrl * 100) / 100,
@@ -235,7 +283,11 @@ export async function POST(req: Request) {
       rate,
       informed,
       expectedCash: expected,
+      expectedBrl: esperado.reais,
+      expectedUyu: esperado.pesos,
       diffCash: cashDiff,
+      diffBrl,
+      diffUyu,
       justification,
       at: new Date().toISOString(),
     };
@@ -250,6 +302,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ...r, expected, totalExpected, informed, diff: informed - expected,
       informedBrl: closeMeta.countedBrl, informedUyu: closeMeta.countedUyu, rate,
+      expectedBrl: closeMeta.expectedBrl, expectedUyu: closeMeta.expectedUyu,
+      diffBrl: closeMeta.diffBrl, diffUyu: closeMeta.diffUyu,
       cashExpected: expected, cashDiff, justification,
       vendas, movements, closedTables: closed.closedTables, closedTableSales: closed.sales,
     });
