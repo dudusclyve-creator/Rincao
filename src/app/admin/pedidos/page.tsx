@@ -1,8 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText } from '@/lib/utils';
+import { BRL, playDropSound, receiptText, printReceiptText, maskCpf, maskPhone, showToast, openWhatsApp, formatPhone, cardFeePctFromOrder, docFmt, docLabel, mapsRouteLink, coordsFromNote, notaVisivel, notaWhatsText, formatCoords, type Coords } from '@/lib/utils';
 import { printDanfe, compartilharDanfeImagem } from '@/lib/nfe-print';
-import { moedaDaNota, formatarPesoUruguaio } from '@/lib/moeda-nota';
+import { moedaDaNota, formatarPesoUruguaio, notaComMoeda } from '@/lib/moeda-nota';
+import { cambioValido, type Moeda } from '@/lib/moeda';
+import { parsePayments } from '@/lib/payments';
+import { BandeiraBrasil, BandeiraUruguai } from '@/components/MoedaSelector';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send, Undo2 } from 'lucide-react';
 import { PixChargeModal } from '@/components/PixChargeModal';
@@ -162,6 +165,16 @@ function trocoDoPedido(o: any) {
     return Math.max(0, o.changeFor - cashAmount);
   }
   return o.payment === 'dinheiro' ? Math.max(0, o.changeFor - o.total) : 0;
+}
+
+// Parte em dinheiro do pagamento, já normalizada como o servidor faz: em
+// pagamento dividido, a diferença do total cai na última forma.
+function cashPartOf(payment: string, total: number): number {
+  return Math.round(
+    parsePayments(payment, total)
+      .filter((p) => p.method === 'dinheiro')
+      .reduce((s, p) => s + Number(p.amount || 0), 0) * 100
+  ) / 100;
 }
 
 function OrderCard({ o, isSelected, onSelect, onStatus, onPrint, onDup, onCancel, onDispatch, onNfe, onEdit, onPix, onUnpay, onMenu, onTrocoPix, onSendDriver, onShareWhats, draggable, onDragStart, onDragEnd }: any) {
@@ -525,6 +538,10 @@ export default function Pedidos() {
   const [addQty, setAddQty] = useState(1);
   // taxas da maquininha configuradas no painel (crédito/débito)
   const [cardFees, setCardFees] = useState({ credit: 3.9, debit: 1.9 });
+  // moeda do dinheiro recebido no pedido (o valor contábil continua em reais)
+  const [editMoeda, setEditMoeda] = useState<Moeda>('BRL');
+  const [editGps, setEditGps] = useState<Coords | null>(null);
+  const [uyuPorReal, setUyuPorReal] = useState(10);
 
   const load = async (full = false) => {
     const agora = Date.now();
@@ -613,6 +630,8 @@ export default function Pedidos() {
     fetch('/api/settings').then((r) => r.json()).then((s) => {
       if (!s || s.error) return;
       setCardFees({ credit: Number(s.cardFeeCredit ?? 3.9), debit: Number(s.cardFeeDebit ?? 1.9) });
+      const rate = cambioValido(s.uyuPorReal);
+      if (rate) setUyuPorReal(rate);
     }).catch(() => {});
   }, []);
   // recarrega os entregadores sempre que abre o despacho (motoboy cadastrado
@@ -806,13 +825,18 @@ export default function Pedidos() {
     setEditForm({
       customerName: o.customerName || '', customerPhone: o.customerPhone || '', addressText: o.addressText || '',
       type: o.type || 'entrega', deliveryFee: String(o.deliveryFee || 0), discount: String(o.discount || 0),
-      payment: o.payment || 'pix', changeFor: o.changeFor ? String(o.changeFor) : '', note: o.note || '',
+      payment: o.payment || 'pix', changeFor: o.changeFor ? String(o.changeFor) : '', note: notaVisivel(o.note || ''),
       customerCpf: maskCpf(o.customer?.cpf || ''),
     });
 
     // pagamento dividido: "pix:20,dinheiro:38" -> lista editavel de formas
     const payStr = String(o.payment || 'pix');
     const dividido = payStr.includes(',');
+    // o marcador de pesos só vale para a parte em dinheiro; pedido pago em
+    // reais (ou PIX/cartão) abre em Real.
+    const cashOpen = cashPartOf(payStr, Math.max(0, Number(o.total || 0) - Number(o.cardFee || 0)));
+    setEditMoeda(moedaDaNota(o.note) && cashOpen > 0 ? 'UYU' : 'BRL');
+    setEditGps(coordsFromNote(o.note));
     setEditSplit(dividido);
     setEditCardFeeOn(Number(o.cardFee || 0) > 0 && !dividido);
     setEditCardFeePct(null);
@@ -896,7 +920,7 @@ export default function Pedidos() {
       customerName: editForm.customerName, customerPhone: editForm.customerPhone, addressText: editForm.addressText,
       customerCpf: editForm.customerCpf || '',
       type: editForm.type, deliveryFee: fee, discount: discountEdit, cardFee: cardFeeEdit,
-      changeFor: editForm.changeFor ? Number(editForm.changeFor) : null, note: editForm.note,
+      changeFor: editForm.changeFor ? Number(editForm.changeFor) : null,
     };
     if (editSplit) {
       const partes = editPayments.filter((p) => Number(p.amount || 0) > 0);
@@ -924,6 +948,16 @@ export default function Pedidos() {
       showToast('Este pedido já está pago — escolha PIX, dinheiro, débito ou crédito.', 'error', 7000);
       return;
     }
+
+    // Observação visível + marcadores internos: o GPS é preservado e a moeda
+    // do dinheiro é recalculada conforme a forma/valor que está sendo salvo.
+    const cashTotalEdit = Math.max(0, Math.round((total - cardFeeEdit) * 100) / 100);
+    const cashBrlEdit = cashPartOf(String(payload.payment || ''), cashTotalEdit);
+    const notaBase = [notaVisivel(editForm.note || ''), editGps ? `GPS ${formatCoords(editGps)}` : ''].filter(Boolean).join(' | ');
+    payload.note = cashBrlEdit > 0 && editMoeda === 'UYU'
+      ? notaComMoeda(notaBase, Math.round(cashBrlEdit * uyuPorReal * 100) / 100, uyuPorReal)
+      : notaBase;
+
     try {
       const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => ({}));
@@ -1157,6 +1191,10 @@ export default function Pedidos() {
         const nfeLocked = editOrder.nfeStatus === 'issued';
         const somaDividida = Math.round(editPayments.reduce((s, p) => s + Number(p.amount || 0), 0) * 100) / 100;
         const somaDivididaOk = Math.abs(somaDividida - total) < 0.005;
+        // parte em dinheiro do pagamento que está sendo montado (para escolher
+        // se o cliente está entregando reais ou pesos uruguaios)
+        const paymentPreview = editSplit ? payToString(editPayments) : editForm.payment;
+        const cashEditBrl = cashPartOf(paymentPreview, Math.max(0, total - cardFee));
         const inputStyle = { background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#f0e8e0' };
         const setItem = (idx: number, patch: any) => setEditItems((arr: any[]) => arr.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
         // lista do "+ Adicionar item" em ordem alfabetica (mais facil de achar)
@@ -1425,6 +1463,37 @@ export default function Pedidos() {
                             )}
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {cashEditBrl > 0 && (
+                      <div className="mt-2 rounded-xl p-2.5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>Moeda do dinheiro</span>
+                          <div className="flex items-center gap-1.5">
+                            <button type="button" onClick={() => setEditMoeda('BRL')} aria-pressed={editMoeda === 'BRL'}
+                              title="Receber em reais"
+                              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-bold whitespace-nowrap transition-all"
+                              style={editMoeda === 'BRL'
+                                ? { background: '#ffffff', color: '#0a0a0a' }
+                                : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                              <BandeiraBrasil /> Real (R$)
+                            </button>
+                            <button type="button" onClick={() => setEditMoeda('UYU')} aria-pressed={editMoeda === 'UYU'}
+                              title={`Receber em pesos (1 R$ = ${uyuPorReal} $U)`}
+                              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-bold whitespace-nowrap transition-all"
+                              style={editMoeda === 'UYU'
+                                ? { background: '#ffffff', color: '#0a0a0a' }
+                                : { background: 'rgba(255,255,255,0.04)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                              <BandeiraUruguai /> Pesos ($U)
+                            </button>
+                          </div>
+                        </div>
+                        {editMoeda === 'UYU' && (
+                          <p className="text-[10px] mt-1.5" style={{ color: '#7dd3fc' }}>
+                            Receber {formatarPesoUruguaio(cashEditBrl * uyuPorReal)} · câmbio 1 R$ = {uyuPorReal} $U
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
