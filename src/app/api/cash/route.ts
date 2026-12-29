@@ -179,7 +179,12 @@ export async function GET() {
   const ords = ids.length
     ? await prisma.order.findMany({
       where: { id: { in: ids } },
-      select: { id: true, note: true, number: true, customerName: true, status: true, total: true, cardFee: true, payment: true, type: true, createdAt: true },
+      select: {
+        id: true, note: true, number: true, customerName: true, status: true, total: true, cardFee: true, payment: true, type: true, createdAt: true,
+        // itens comprados: o caixa mostra o que foi vendido em cada pedido das
+        // sessões (inclusive nas encerradas), não só o valor
+        items: { select: { name: true, qty: true, unitPrice: true, addonsJson: true, note: true } },
+      },
     })
     : [];
   const notaPorId = new Map(ords.map((o) => [o.id, o.note]));
@@ -192,6 +197,7 @@ export async function GET() {
     payment: o.payment,
     type: o.type,
     createdAt: o.createdAt,
+    items: o.items || [],
   }]));
   const annotate = (r: any) => r ? {
     ...r,

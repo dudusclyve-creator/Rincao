@@ -167,6 +167,31 @@ export async function GET(req: Request) {
       return NextResponse.json({ ...one, deliveredAt: entregue?.value || null, trackUrl: trackUrl(one.id) });
     }
 
+    // pedido pelo número: usado nos links do caixa (?pedido=1234), inclusive
+    // para pedidos de sessões antigas que já não aparecem na lista do turno.
+    const num = Number(searchParams.get('number') || searchParams.get('pedido') || 0);
+    if (Number.isFinite(num) && num > 0) {
+      const one = await prisma.order.findUnique({
+        where: { number: Math.floor(num) },
+        include: { items: true, customer: true, table: true, driver: true },
+      });
+      if (!one) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
+      const [entregue, trocos] = await Promise.all([
+        prisma.setting.findUnique({ where: { key: `entregue:${one.id}` } }).catch(() => null),
+        prisma.cashMovement.findMany({ where: { kind: 'troco', orderId: one.id }, select: { amount: true, method: true } }).catch(() => []),
+      ]);
+      const trocoPix = Math.round(trocos
+        .filter((t) => String(t.method || '').includes('pix'))
+        .reduce((s, t) => s + Number(t.amount || 0), 0) * 100) / 100;
+      const { nfeXml, nfePdfUrl, pixQr, pixQrImage, pixToken, ...rest } = one as any;
+      return NextResponse.json({
+        ...rest,
+        deliveredAt: entregue?.value || null,
+        trackUrl: trackUrl(one.id),
+        trocoPix,
+      });
+    }
+
     const status = searchParams.get('status');
     const light = searchParams.get('light') === '1';
     const since = searchParams.get('since');

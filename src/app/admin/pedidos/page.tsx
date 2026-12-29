@@ -111,6 +111,112 @@ function getPaymentBadge(payment: string) {
     : { label: payment, color: '#9ca3af' };
 }
 
+// Detalhes de um pedido aberto pelo link do caixa (?pedido=N), inclusive
+// pedidos de sessões antigas que já não aparecem no painel do turno atual.
+function OrderDetailModal({ order, onClose }: { order: any; onClose: () => void }) {
+  const o = order;
+  const items = Array.isArray(o.items) ? o.items : [];
+  const type = getOrderType(o);
+  const typeBadge = TYPE_BADGE[type] || TYPE_BADGE.entrega;
+  const statusLabels: Record<string, { label: string; color: string }> = {
+    novo: { label: 'Novo', color: '#eab308' },
+    confirmado: { label: 'Confirmado', color: '#f59e0b' },
+    preparo: { label: 'Em preparo', color: '#f59e0b' },
+    pronto: { label: 'Pronto', color: '#3b82f6' },
+    entrega: { label: 'Saiu pra entrega', color: '#a855f7' },
+    concluido: { label: 'Concluído', color: '#22c55e' },
+    cancelado: { label: 'Cancelado', color: '#ef4444' },
+  };
+  const st = statusLabels[String(o.status || '')] || { label: o.status || '—', color: '#9ca3af' };
+  const payments = parsePayments(o.payment || '', Number(o.total || 0));
+  const obs = notaVisivel(o.note || '');
+  const lineTotal = (it: any) => {
+    let addons: any[] = [];
+    try { addons = JSON.parse(it.addonsJson || '[]'); } catch {}
+    const extra = (Array.isArray(addons) ? addons : []).reduce((s: number, a: any) => s + Number(a.price || 0) * Math.max(1, Number(a.qty || 1)), 0);
+    return Math.max(1, Number(it.qty || 1)) * (Number(it.unitPrice || 0) + extra);
+  };
+  return (
+    <div className="fixed inset-0 z-[85] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.8)' }} onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl flex flex-col max-h-[88vh]" style={{ background: '#1a1520', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2 p-4 pb-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-black text-base text-white">Pedido #{o.number}</h3>
+              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
+              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full" style={{ background: typeBadge.bg, color: typeBadge.text }}>{typeBadge.label}</span>
+            </div>
+            <p className="text-[10px] mt-1 flex items-center gap-1" style={{ color: '#8a7a6a' }}>
+              <Clock size={10} /> {new Date(o.createdAt).toLocaleString('pt-BR')}
+              {o.paidAt ? ' • pago' : ''}
+            </p>
+          </div>
+          <button onClick={onClose} title="Fechar" className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}><X size={15} /></button>
+        </div>
+        <div className="p-4 overflow-y-auto space-y-3">
+          <div className="text-[11px] space-y-0.5" style={{ color: '#c0b8c8' }}>
+            <p><span className="font-bold text-white">{o.customerName || 'Sem nome'}</span>{o.customerPhone ? ` • ${formatPhone(o.customerPhone)}` : ''}</p>
+            {o.addressText && <p className="flex items-start gap-1"><MapPin size={11} className="mt-0.5 shrink-0" /> <span>{o.addressText}</span></p>}
+            {o.driver?.name && <p className="flex items-center gap-1"><Truck size={11} /> Entregador: {o.driver.name}</p>}
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: '#8a7a6a' }}>Itens comprados</p>
+            <div className="rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+              {items.length === 0 ? (
+                <p className="text-[11px] p-3" style={{ color: '#8a7a6a' }}>Sem itens registrados.</p>
+              ) : items.map((it: any, idx: number) => {
+                let addons: any[] = [];
+                try { addons = JSON.parse(it.addonsJson || '[]'); } catch {}
+                return (
+                  <div key={it.id || `${it.name}-${idx}`} className="p-2.5 flex items-start justify-between gap-3" style={{ borderTop: idx === 0 ? 'none' : '1px solid rgba(255,255,255,0.05)' }}>
+                    <div className="min-w-0">
+                      <p className="text-[12px] text-white leading-snug"><span className="font-black">{it.qty}x</span> {it.name}</p>
+                      {Array.isArray(addons) && addons.length > 0 && (
+                        <p className="text-[10px] leading-snug mt-0.5" style={{ color: '#a78bfa' }}>
+                          {addons.map((a: any) => `+ ${Number(a.qty) > 1 ? `${a.qty}x ` : ''}${a.name}${Number(a.price) > 0 ? ` (${BRL(Number(a.price) * Math.max(1, Number(a.qty || 1)))})` : ''}`).join(' • ')}
+                        </p>
+                      )}
+                      {it.note && <p className="text-[10px] mt-0.5" style={{ color: '#f59e0b' }}>Obs: {it.note}</p>}
+                    </div>
+                    <p className="text-[11px] font-bold text-white tabular-nums shrink-0">{BRL(lineTotal(it))}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="rounded-xl p-3 text-[11px] space-y-1" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Subtotal</span><span>{BRL(Number(o.subtotal || 0))}</span></div>
+            {Number(o.deliveryFee || 0) > 0 && <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Entrega</span><span>{BRL(Number(o.deliveryFee))}</span></div>}
+            {Number(o.discount || 0) > 0 && <div className="flex justify-between" style={{ color: '#4ade80' }}><span>Desconto</span><span>-{BRL(Number(o.discount))}</span></div>}
+            {Number(o.cardFee || 0) > 0 && <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Taxa do cartão</span><span>{BRL(Number(o.cardFee))}</span></div>}
+            <div className="flex justify-between font-black text-white text-[13px] pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}><span>Total</span><span>{BRL(Number(o.total || 0))}</span></div>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: '#8a7a6a' }}>Pagamento</p>
+            <div className="flex flex-wrap gap-1.5">
+              {payments.map((p, i) => {
+                const info = PAYMENT_MAP[p.method] || PAYMENT_MAP.em_aberto;
+                return (
+                  <span key={i} className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: `${info.color}18`, color: info.color }}>
+                    {info.icon} {info.label}: {BRL(p.amount)}
+                  </span>
+                );
+              })}
+            </div>
+            {Number(o.changeFor || 0) > 0 && o.payment === 'dinheiro' && <p className="text-[10px] mt-1" style={{ color: '#8a7a6a' }}>Troco para {BRL(Number(o.changeFor))}</p>}
+          </div>
+          {obs && (
+            <div>
+              <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: '#8a7a6a' }}>Observação</p>
+              <p className="text-[11px] whitespace-pre-wrap rounded-xl p-2.5" style={{ background: 'rgba(255,255,255,0.03)', color: '#e5e7eb' }}>{obs}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const PAY_METHODS = [
   { id: 'pix', label: 'PIX' },
   { id: 'dinheiro', label: 'Dinheiro' },
@@ -519,6 +625,9 @@ export default function Pedidos() {
   const [showHistory, setShowHistory] = useState(false);
   // pedido vindo do caixa (?pedido=123): abre, rola até ele e destaca
   const [targetNumber, setTargetNumber] = useState<number | null>(null);
+  // pedido de sessão antiga (fora do turno atual) aberto em janela de detalhes
+  const [viewOrder, setViewOrder] = useState<any | null>(null);
+  const targetBusy = useRef<number | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
   const [editOrder, setEditOrder] = useState<any | null>(null);
@@ -614,18 +723,32 @@ export default function Pedidos() {
     } catch {}
   }, []);
   useEffect(() => {
-    if (!targetNumber || !orders.length) return;
+    if (!targetNumber || !loaded) return;
     const alvo = orders.find((o) => Number(o.number) === targetNumber);
-    if (!alvo) return;
-    setSelectedOrder(alvo.id);
-    if (alvo.status === 'concluido' || alvo.status === 'cancelado') setShowHistory(true);
-    setTargetNumber(null);
-    const t = setTimeout(() => {
-      const el = document.getElementById(`order-card-${alvo.id}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 200);
-    return () => clearTimeout(t);
-  }, [targetNumber, orders]);
+    if (alvo) {
+      setSelectedOrder(alvo.id);
+      if (alvo.status === 'concluido' || alvo.status === 'cancelado') setShowHistory(true);
+      setTargetNumber(null);
+      targetBusy.current = null;
+      setTimeout(() => {
+        const el = document.getElementById(`order-card-${alvo.id}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+      return;
+    }
+    // pedido fora do turno atual (sessão anterior): busca pelo número e abre
+    // os detalhes com os itens comprados
+    if (targetBusy.current === targetNumber) return;
+    targetBusy.current = targetNumber;
+    const n = targetNumber;
+    void (async () => {
+      const r = await fetch(`/api/orders?number=${n}`).then((x) => x.json()).catch(() => null);
+      targetBusy.current = null;
+      setTargetNumber(null);
+      if (r && r.id && !Array.isArray(r)) setViewOrder(r);
+      else showToast(`Pedido #${n} não encontrado`, 'error');
+    })();
+  }, [targetNumber, orders, loaded]);
   useEffect(() => {
     fetch('/api/settings').then((r) => r.json()).then((s) => {
       if (!s || s.error) return;
@@ -1734,6 +1857,7 @@ export default function Pedidos() {
         </div>
       )}
 
+      {viewOrder && <OrderDetailModal order={viewOrder} onClose={() => setViewOrder(null)} />}
       {pixCharge && <PixChargeModal charge={pixCharge} onConfirmed={pixConfirmed} onClose={() => setPixCharge(null)} />}
       {markPaidOrder && <MarkPaidModal order={markPaidOrder} onDone={paidDone} onClose={() => setMarkPaidOrder(null)} />}
       {undoPaidOrder && (
