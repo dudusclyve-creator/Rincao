@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { BRL, cashReceiptText, playCashSound, printReceiptText, showToast } from '@/lib/utils';
+import { BRL, cashReceiptText, playCashSound, printReceiptText, receiptText, showToast, notaVisivel } from '@/lib/utils';
 import { moedaDaNota, pesosDoTexto, formatarPesoUruguaio } from '@/lib/moeda-nota';
 import {
   DollarSign, Lock, Unlock, ArrowDownCircle, ArrowUpCircle, History,
@@ -181,10 +181,12 @@ function registerTotals(movs: any[], initial: number) {
 // comprados, para saber o que foi vendido em cada sessão (inclusive nas
 // sessões encerradas), não só o valor.
 type SessionOrder = {
-  key: string; orderId: string; orderNumber: number | null; customer: string; status: string;
-  orderTotal: number; time: string; type: string;
+  key: string; orderId: string; orderNumber: number | null; customer: string; customerPhone: string; status: string;
+  orderTotal: number; subtotal: number; deliveryFee: number; discount: number; cardFee: number; changeFor: number;
+  addressText: string; driverName: string; paidAt: string | null; payment: string; createdAt: string | null;
+  note: string; time: string; type: string;
   payments: { method: string; amount: number }[];
-  items: { qty: number; name: string; addons: string[]; note: string }[];
+  items: { qty: number; name: string; unitPrice: number; addons: { name: string; qty: number; price: number }[]; note: string }[];
 };
 function sessionOrders(h: any): SessionOrder[] {
   const movs = h?.movements || [];
@@ -204,17 +206,22 @@ function sessionOrders(h: any): SessionOrder[] {
         return {
           qty: Math.max(1, Number(it.qty || 1)),
           name: String(it.name || 'Item'),
+          unitPrice: Number(it.unitPrice || 0),
           addons: (Array.isArray(addons) ? addons : [])
-            .map((a: any) => `${Number(a.qty) > 1 ? `${Number(a.qty)}x ` : ''}${a.name || ''}`)
-            .filter(Boolean),
+            .map((a: any) => ({ name: String(a.name || ''), qty: Math.max(1, Number(a.qty || 1)), price: Number(a.price || 0) }))
+            .filter((a: any) => a.name),
           note: String(it.note || ''),
         };
       });
       entry = {
         key, orderId: m.orderId || '', orderNumber,
-        customer: info?.customerName || '', status: info?.status || '',
+        customer: info?.customerName || '', customerPhone: info?.customerPhone || '', status: info?.status || '',
         orderTotal: info ? Math.max(0, Number(info.total || 0) - Number(info.cardFee || 0)) : 0,
-        time: m.createdAt, type: info?.type || '', payments: [], items,
+        subtotal: Number(info?.subtotal || 0), deliveryFee: Number(info?.deliveryFee || 0),
+        discount: Number(info?.discount || 0), cardFee: Number(info?.cardFee || 0), changeFor: Number(info?.changeFor || 0),
+        addressText: info?.addressText || '', driverName: info?.driverName || '', paidAt: info?.paidAt || null,
+        payment: info?.payment || '', createdAt: info?.createdAt || null,
+        note: m.orderNote || '', time: m.createdAt, type: info?.type || '', payments: [], items,
       };
       map.set(key, entry);
     }
@@ -715,6 +722,8 @@ export default function Caixa() {
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [closeResult, setCloseResult] = useState<any>(null);
   const [historyOpen, setHistoryOpen] = useState<string | null>(null);
+  // pedido aberto (detalhes inline) dentro de uma sessão: chave "sessão:pedido"
+  const [orderOpen, setOrderOpen] = useState<string | null>(null);
   const [driverTotal, setDriverTotal] = useState(0);
   const [driverBreakdown, setDriverBreakdown] = useState<{ id: string; key: string; name: string; total: number; paid: number; remaining: number; phone?: string }[]>([]);
   const [driverDeliveries, setDriverDeliveries] = useState<any[]>([]);
@@ -1096,6 +1105,48 @@ export default function Caixa() {
     });
     fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, printer: 'Padrao' }) });
     printReceiptText(text);
+  };
+
+  // Reimpressão de um pedido a partir do caixa (sessão atual ou encerrada):
+  // sai 1 via, com o mesmo cupom do pedido, sem alterar a contagem de impressões.
+  const reprintOrder = async (so: SessionOrder) => {
+    try {
+      const feePct = so.orderTotal > 0 && so.cardFee > 0 ? Math.round((so.cardFee / so.orderTotal) * 100 * 100) / 100 : 0;
+      const cardFeeLabel = feePct > 0 ? `Taxa cartao ${String(feePct).replace('.', ',')}%` : 'Taxa cartao';
+      const comanda = receiptText({
+        store: 'Rincão Lanches',
+        number: Number(so.orderNumber || 0),
+        date: new Date(so.createdAt || so.time).toLocaleString('pt-BR'),
+        customerName: so.customer,
+        customerPhone: so.customerPhone,
+        items: so.items.map((it) => ({
+          qty: it.qty,
+          name: it.name,
+          unitPrice: it.unitPrice,
+          addons: it.addons.map((a) => ({ name: a.name, price: a.price, qty: a.qty })),
+          note: it.note,
+        })),
+        payment: so.payment,
+        subtotal: so.subtotal,
+        fee: so.deliveryFee,
+        discount: so.discount,
+        total: so.orderTotal + so.cardFee,
+        cardFee: so.cardFee,
+        cardFeeLabel,
+        addressText: so.addressText,
+        type: so.type,
+        driverName: so.driverName || undefined,
+        motoboy: (so.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim(),
+        changeFor: so.changeFor || null,
+        note: so.note || '',
+        cancelled: so.status === 'cancelado',
+        width: '80mm',
+      });
+      await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: comanda, printer: 'Padrao' }) }).catch(() => {});
+      printReceiptText(comanda, '80mm', { orderId: so.orderNumber || undefined });
+    } catch {
+      showToast('Não foi possível reimprimir o pedido', 'error');
+    }
   };
 
   const openCash = async () => {
@@ -1611,64 +1662,134 @@ export default function Caixa() {
                         {ordersH.length === 0 ? (
                           <p className="text-[11px] text-gray-600 text-center py-2">Nenhuma venda nesta sessão.</p>
                         ) : (
-                          <div className="space-y-1.5 max-h-[340px] overflow-y-auto scrollbar-hide">
+                          <div className="space-y-1.5 max-h-[420px] overflow-y-auto scrollbar-hide">
                             {ordersH.map((so) => {
                               const st = statusMeta(so.status);
                               const stColor = '#f59e0b';
+                              const detailKey = `${h.id}:${so.key}`;
+                              const isOrderOpen = orderOpen === detailKey;
+                              const obs = notaVisivel(so.note);
+                              const tipoLabel = so.type === 'entrega' ? 'entrega' : so.type === 'retirada' ? 'retirada' : so.type === 'local' ? 'no local' : so.type === 'mesa' ? 'mesa' : so.type === 'balcao' ? 'balcão' : so.type;
                               return (
-                                <div key={so.key} className="px-2.5 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                                  <div className="flex items-start gap-2.5">
-                                    <div className="w-14 shrink-0 text-center">
-                                      <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
-                                      {so.orderNumber ? (
-                                        <a href={`/admin/pedidos?pedido=${so.orderNumber}`} title="Abrir este pedido no painel"
-                                          className="text-sm font-black leading-tight inline-flex items-center gap-0.5 hover:underline"
-                                          style={{ color: stColor }}>
-                                          #{so.orderNumber}<ArrowUpRight size={9} />
-                                        </a>
-                                      ) : (
-                                        <p className="text-sm font-black leading-tight" style={{ color: stColor }}>—</p>
+                                <div key={so.key} className="rounded-lg overflow-hidden" style={{ background: 'rgba(255,255,255,0.02)', border: isOrderOpen ? '1px solid rgba(245,158,11,0.35)' : '1px solid transparent' }}>
+                                  <div role="button" tabIndex={0} title={isOrderOpen ? 'Fechar detalhes do pedido' : 'Ver detalhes do pedido'}
+                                    onClick={() => setOrderOpen(isOrderOpen ? null : detailKey)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOrderOpen(isOrderOpen ? null : detailKey); } }}
+                                    className="px-2.5 py-2 cursor-pointer pdv-hover">
+                                    <div className="flex items-start gap-2.5">
+                                      <div className="w-14 shrink-0 text-center">
+                                        <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
+                                        {so.orderNumber ? (
+                                          <p className="text-sm font-black leading-tight" style={{ color: stColor }}>#{so.orderNumber}</p>
+                                        ) : (
+                                          <p className="text-sm font-black leading-tight" style={{ color: stColor }}>—</p>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="text-[11px] font-bold text-white truncate">{so.customer || 'Sem nome'}</p>
+                                        <p className="text-[9px] flex items-center gap-1 flex-wrap font-bold leading-tight mt-0.5" style={{ color: '#6b7280' }}>
+                                          <Clock size={8} /> {new Date(so.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                          {so.type && <span>• {tipoLabel}</span>}
+                                          {st && <span style={{ color: st.color }}>• {st.label}</span>}
+                                        </p>
+                                      </div>
+                                      <div className="text-right shrink-0">
+                                        <p className="text-[11px] font-black tabular-nums text-white">{BRL(so.orderTotal)}</p>
+                                        {so.payments.length > 1 && <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>{so.payments.length} pagamentos</p>}
+                                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold" style={{ color: isOrderOpen ? '#f59e0b' : '#6b7280' }}>
+                                          {isOrderOpen ? 'fechar' : 'detalhes'} {isOrderOpen ? <ChevronUp size={9} /> : <ChevronDown size={9} />}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    {so.items.length > 0 ? (
+                                      <ul className="mt-1.5 pl-1 space-y-0.5">
+                                        {so.items.map((it, ii) => (
+                                          <li key={ii} className="text-[10px] leading-snug" style={{ color: '#c0b8c8' }}>
+                                            <span className="font-bold text-white">{it.qty}x</span> {it.name}
+                                            {it.addons.length > 0 && <span style={{ color: '#8a7a6a' }}> + {it.addons.map((a) => `${a.qty > 1 ? `${a.qty}x ` : ''}${a.name}`).join(', ')}</span>}
+                                            {it.note && <span style={{ color: '#f59e0b' }}> — {it.note}</span>}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : (
+                                      <p className="mt-1 pl-1 text-[9px] font-bold" style={{ color: '#6b7280' }}>Itens não disponíveis para este pedido.</p>
+                                    )}
+                                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
+                                      {so.payments.map((p, pi) => {
+                                        const info = PAYMENT_METHODS.find((x) => x.id === p.method);
+                                        const color = info?.color || '#9ca3af';
+                                        const label = info?.label || p.method;
+                                        const Icon = info?.icon;
+                                        return (
+                                          <span key={pi} className="flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: `${color}15`, color }}>
+                                            {Icon && <Icon size={8} />}{label}: {BRL(p.amount)}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  {isOrderOpen && (
+                                    <div className="px-3 pb-3 pt-2 space-y-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)', background: 'rgba(0,0,0,0.18)' }}>
+                                      <div className="text-[10px] space-y-0.5" style={{ color: '#c0b8c8' }}>
+                                        <p>
+                                          <span className="font-bold text-white">{so.customer || 'Sem nome'}</span>
+                                          {so.customerPhone ? ` • ${so.customerPhone}` : ''}
+                                          {so.paidAt ? ' • pago' : ''}
+                                        </p>
+                                        {so.addressText && <p>Endereço: {so.addressText}</p>}
+                                        {so.driverName && <p>Entregador: {so.driverName}</p>}
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                          <button onClick={(e) => { e.stopPropagation(); void reprintOrder(so); }} title="Reimprimir o cupom deste pedido"
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover"
+                                            style={{ background: 'rgba(245,158,11,0.14)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.35)' }}>
+                                            <Printer size={10} /> Reimprimir pedido
+                                          </button>
+                                          {so.orderNumber ? (
+                                            <a href={`/admin/pedidos?pedido=${so.orderNumber}`} className="inline-flex items-center gap-0.5 font-bold hover:underline" style={{ color: '#9ca3af' }}>
+                                              Abrir no painel de pedidos <ArrowUpRight size={9} />
+                                            </a>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                      {so.items.length > 0 && (
+                                        <div className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                                          {so.items.map((it, ii) => {
+                                            const extra = it.addons.reduce((s, a) => s + a.price * a.qty, 0);
+                                            const itemTotal = it.qty * (it.unitPrice + extra);
+                                            return (
+                                              <div key={ii} className="flex items-start justify-between gap-2 text-[10px]">
+                                                <div className="min-w-0">
+                                                  <p className="text-white leading-snug"><span className="font-black">{it.qty}x</span> {it.name}</p>
+                                                  {it.addons.length > 0 && (
+                                                    <p className="leading-snug" style={{ color: '#a78bfa' }}>
+                                                      {it.addons.map((a, ai) => `+ ${a.qty > 1 ? `${a.qty}x ` : ''}${a.name}${a.price > 0 ? ` (${BRL(a.price * a.qty)})` : ''}`).join(' • ')}
+                                                    </p>
+                                                  )}
+                                                  {it.note && <p style={{ color: '#f59e0b' }}>Obs: {it.note}</p>}
+                                                </div>
+                                                <p className="font-bold text-white tabular-nums shrink-0">{BRL(itemTotal)}</p>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                      <div className="rounded-lg p-2 text-[10px] space-y-0.5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                                        {so.subtotal > 0 && <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Subtotal</span><span>{BRL(so.subtotal)}</span></div>}
+                                        {so.deliveryFee > 0 && <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Entrega</span><span>{BRL(so.deliveryFee)}</span></div>}
+                                        {so.discount > 0 && <div className="flex justify-between" style={{ color: '#4ade80' }}><span>Desconto</span><span>-{BRL(so.discount)}</span></div>}
+                                        {so.cardFee > 0 && <div className="flex justify-between" style={{ color: '#b8b0c0' }}><span>Taxa do cartão</span><span>{BRL(so.cardFee)}</span></div>}
+                                        <div className="flex justify-between font-black text-white text-[11px] pt-0.5" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                                          <span>Total do pedido</span><span>{BRL(so.orderTotal + so.cardFee)}</span>
+                                        </div>
+                                        {so.changeFor > 0 && <p style={{ color: '#8a7a6a' }}>Troco para {BRL(so.changeFor)}</p>}
+                                      </div>
+                                      {obs && (
+                                        <p className="text-[10px] whitespace-pre-wrap rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e5e7eb' }}>
+                                          <span className="font-bold" style={{ color: '#8a7a6a' }}>Observação: </span>{obs}
+                                        </p>
                                       )}
                                     </div>
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-[11px] font-bold text-white truncate">{so.customer || 'Sem nome'}</p>
-                                      <p className="text-[9px] flex items-center gap-1 flex-wrap font-bold leading-tight mt-0.5" style={{ color: '#6b7280' }}>
-                                        <Clock size={8} /> {new Date(so.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                                        {so.type && <span>• {so.type === 'entrega' ? 'entrega' : so.type === 'retirada' ? 'retirada' : so.type === 'local' ? 'no local' : so.type === 'mesa' ? 'mesa' : so.type === 'balcao' ? 'balcão' : so.type}</span>}
-                                        {st && <span style={{ color: st.color }}>• {st.label}</span>}
-                                      </p>
-                                    </div>
-                                    <div className="text-right shrink-0">
-                                      <p className="text-[11px] font-black tabular-nums text-white">{BRL(so.orderTotal)}</p>
-                                      {so.payments.length > 1 && <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>{so.payments.length} pagamentos</p>}
-                                    </div>
-                                  </div>
-                                  {so.items.length > 0 ? (
-                                    <ul className="mt-1.5 pl-1 space-y-0.5">
-                                      {so.items.map((it, ii) => (
-                                        <li key={ii} className="text-[10px] leading-snug" style={{ color: '#c0b8c8' }}>
-                                          <span className="font-bold text-white">{it.qty}x</span> {it.name}
-                                          {it.addons.length > 0 && <span style={{ color: '#8a7a6a' }}> + {it.addons.join(', ')}</span>}
-                                          {it.note && <span style={{ color: '#f59e0b' }}> — {it.note}</span>}
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  ) : (
-                                    <p className="mt-1 pl-1 text-[9px] font-bold" style={{ color: '#6b7280' }}>Itens não disponíveis para este pedido.</p>
                                   )}
-                                  <div className="flex items-center gap-1 flex-wrap mt-1.5">
-                                    {so.payments.map((p, pi) => {
-                                      const info = PAYMENT_METHODS.find((x) => x.id === p.method);
-                                      const color = info?.color || '#9ca3af';
-                                      const label = info?.label || p.method;
-                                      const Icon = info?.icon;
-                                      return (
-                                        <span key={pi} className="flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: `${color}15`, color }}>
-                                          {Icon && <Icon size={8} />}{label}: {BRL(p.amount)}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
                                 </div>
                               );
                             })}

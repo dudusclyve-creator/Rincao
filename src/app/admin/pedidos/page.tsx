@@ -113,7 +113,7 @@ function getPaymentBadge(payment: string) {
 
 // Detalhes de um pedido aberto pelo link do caixa (?pedido=N), inclusive
 // pedidos de sessões antigas que já não aparecem no painel do turno atual.
-function OrderDetailModal({ order, onClose }: { order: any; onClose: () => void }) {
+function OrderDetailModal({ order, onClose, onReprint }: { order: any; onClose: () => void; onReprint: (o: any) => void }) {
   const o = order;
   const items = Array.isArray(o.items) ? o.items : [];
   const type = getOrderType(o);
@@ -151,7 +151,14 @@ function OrderDetailModal({ order, onClose }: { order: any; onClose: () => void 
               {o.paidAt ? ' • pago' : ''}
             </p>
           </div>
-          <button onClick={onClose} title="Fechar" className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}><X size={15} /></button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button onClick={() => onReprint(o)} title="Reimprimir o cupom deste pedido"
+              className="px-2 py-1.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1"
+              style={{ background: 'rgba(245,158,11,0.14)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.35)' }}>
+              <Printer size={11} /> Reimprimir
+            </button>
+            <button onClick={onClose} title="Fechar" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.08)', color: '#c0b8c8' }}><X size={15} /></button>
+          </div>
         </div>
         <div className="p-4 overflow-y-auto space-y-3">
           <div className="text-[11px] space-y-0.5" style={{ color: '#c0b8c8' }}>
@@ -862,6 +869,31 @@ export default function Pedidos() {
       await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: p, printer: 'Padrao' }) }).catch(() => {});
     }
     printReceiptText(pages, '80mm', { orderId: o.number });
+  };
+
+  // Reimpressão (pedido já impresso, inclusive de sessões antigas): sempre 1
+  // via, sem cravar "printed" de novo e sem duplicar a comanda.
+  const reprintOrder = async (o: any) => {
+    const met = String(o.payment || '').split(',')[0].split(':')[0];
+    const pctCobrado = cardFeePctFromOrder(o);
+    const feePct = pctCobrado > 0
+      ? pctCobrado
+      : (met === 'credito' ? cardFees.credit : met === 'debito' ? cardFees.debit : 0);
+    const cardFeeLabel = feePct > 0 ? `Taxa cartao ${String(feePct).replace('.', ',')}%` : 'Taxa cartao';
+    const comanda = receiptText({
+      store: 'Rincão Lanches', number: o.number, date: new Date(o.createdAt).toLocaleString('pt-BR'),
+      customerName: o.customerName, customerPhone: o.customerPhone,
+      items: (o.items || []).map((it: any) => ({ qty: it.qty, name: it.name, unitPrice: it.unitPrice, addons: JSON.parse(it.addonsJson || '[]'), note: it.note })),
+      payment: o.payment, subtotal: o.subtotal, fee: o.deliveryFee, discount: o.discount, total: o.total,
+      cardFee: o.cardFee, cardFeeLabel,
+      addressText: o.addressText, type: o.type, driverName: o.driver?.name, motoboy: (o.note || '').match(/Motoboy:\s*([^|]+)/)?.[1]?.trim(), changeFor: o.changeFor,
+      trocoPix: Number(o.trocoPix) || 0,
+      note: o.note || '',
+      cancelled: o.status === 'cancelado',
+      width: '80mm' as const,
+    });
+    await fetch('/api/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: comanda, printer: 'Padrao' }) }).catch(() => {});
+    printReceiptText(comanda, '80mm', { orderId: o.number });
   };
 
   const escapeHtml = (s: any) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
@@ -1857,7 +1889,7 @@ export default function Pedidos() {
         </div>
       )}
 
-      {viewOrder && <OrderDetailModal order={viewOrder} onClose={() => setViewOrder(null)} />}
+      {viewOrder && <OrderDetailModal order={viewOrder} onClose={() => setViewOrder(null)} onReprint={(o) => { void reprintOrder(o); }} />}
       {pixCharge && <PixChargeModal charge={pixCharge} onConfirmed={pixConfirmed} onClose={() => setPixCharge(null)} />}
       {markPaidOrder && <MarkPaidModal order={markPaidOrder} onDone={paidDone} onClose={() => setMarkPaidOrder(null)} />}
       {undoPaidOrder && (
