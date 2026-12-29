@@ -6,7 +6,7 @@ import {
   MapPin, Phone, Plus, Trash2, X, Check, Pencil,
   ChevronDown, ChevronUp, Circle, CircleDot, Ban, Zap,
   Truck, BarChart3, Users, LayoutGrid, Banknote, CreditCard, Smartphone, CircleCheck, GripVertical,
-  Route, Crosshair, RefreshCw, Save, Navigation, MessageCircle, Copy
+  Route, Crosshair, RefreshCw, Save, Navigation, MessageCircle, Copy, RotateCcw
 } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -589,6 +589,15 @@ export default function Entregas() {
                       load();
                     }} className="w-full mt-2 py-2 rounded-xl text-[11px] font-bold text-white pdv-btn-hover" style={{ background: 'linear-gradient(135deg, #22c55e, #16a34a)' }}>
                       <span className="flex items-center justify-center gap-1.5"><CircleCheck size={13} /> Confirmar entrega</span>
+                    </button>
+                  )}
+                  {isEntrega && (
+                    <button onClick={async () => {
+                      const res = await fetch('/api/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, status: 'pronto' }) });
+                      if (res.ok) showToast(`Pedido #${o.number} voltou para Pronto — saiu da rota do motoboy`, 'success');
+                      load();
+                    }} className="w-full mt-1.5 py-2 rounded-xl text-[11px] font-bold pdv-btn-hover" style={{ background: 'rgba(255,255,255,0.06)', color: '#d4d4d4', border: '1px solid rgba(255,255,255,0.1)' }}>
+                      <span className="flex items-center justify-center gap-1.5"><RotateCcw size={12} /> Desfazer despacho</span>
                     </button>
                   )}
                 </div>

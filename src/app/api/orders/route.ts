@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import * as jose from 'jose';
@@ -58,7 +59,7 @@ async function validateSiteItems(raw: any): Promise<{ ok: true; items: any[] } |
   for (const it of list) {
     const p = byId.get(String(it?.productId || ''));
     if (!p) return { ok: false, error: 'Um dos produtos não está mais disponível. Atualize a página e monte o pedido de novo.' };
-    if (p.available === false) return { ok: false, error: `${p.name} está indisponível no momento.` };
+    if (p.available === false) return { ok: false, error: `${p.name} está esgotado no momento.` };
 
     const allowed = new Map<string, any>();
     for (const g of p.groups) for (const a of g.group.addons) allowed.set(a.id, a);
@@ -251,7 +252,7 @@ export async function POST(req: Request) {
 async function handlePost(req: Request) {
   let b: any;
   try {
-    b = await req.json();
+    b = await lerCorpo(req);
   } catch {
     return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
   }
@@ -721,7 +722,7 @@ async function handlePost(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   const prev = await prisma.order.findUnique({ where: { id: b.id }, select: { status: true, tableId: true, updatedAt: true, paidAt: true, pixStatus: true, payment: true } });
   if (!prev) return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
   const data: any = {};

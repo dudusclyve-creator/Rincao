@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -8,7 +9,7 @@ import { nfeProxySign } from '@/lib/nfe-proxy';
 export async function POST(req: Request) {
   let b: any = {};
   try {
-    b = await req.json();
+    b = await lerCorpo(req);
   } catch {
     return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
   }

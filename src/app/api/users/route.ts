@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 import { prisma } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { nickOf, slugNick, emailForNick } from '@/lib/nick';
@@ -48,7 +49,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
 
   // atualizar membro existente
   if (b.id) {

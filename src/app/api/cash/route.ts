@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
 import { moedaDaNota, pesosDoTexto } from '@/lib/moeda-nota';
+import { getSession } from '@/lib/auth';
+import { lerCorpo } from '@/lib/entrada';
 
 // "conferido" do fechamento: o operador vai batendo comanda por comanda e marca
 // cada pedido. Fica guardado por caixa no Setting (não precisa de tabela nova) e
@@ -16,6 +18,49 @@ async function readChecks(registerId?: string | null): Promise<Record<string, nu
     const o = JSON.parse(row.value);
     return o && typeof o === 'object' ? o : {};
   } catch { return {}; }
+}
+
+// Quem lançou cada movimentação manual (sangria/suprimento/troco), guardado
+// em Setting por caixa para não depender de migração no banco do cliente.
+const authorsKey = (registerId: string) => `caixa_autores_${registerId}`;
+async function readAuthors(registerId?: string | null): Promise<Record<string, string>> {
+  if (!registerId) return {};
+  const row = await prisma.setting.findUnique({ where: { key: authorsKey(registerId) } }).catch(() => null);
+  if (!row?.value) return {};
+  try {
+    const o = JSON.parse(row.value);
+    return o && typeof o === 'object' ? o : {};
+  } catch { return {}; }
+}
+async function addAuthor(registerId: string, movementId: string, name: string) {
+  if (!registerId || !movementId || !name) return;
+  const map = await readAuthors(registerId);
+  map[movementId] = name;
+  const value = JSON.stringify(map);
+  await prisma.setting.upsert({ where: { key: authorsKey(registerId) }, update: { value }, create: { key: authorsKey(registerId), value } });
+}
+
+// Separa uma movimentação por forma de pagamento ("pix:20,dinheiro:30" ->
+// [{ method:'pix', amount:20 }, { method:'dinheiro', amount:30 }]).
+function methodParts(m: any): { method: string; amount: number }[] {
+  const amount = Number(m?.amount || 0);
+  const raw = String(m?.method || 'outro');
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  const parsed: { method: string; amount: number }[] = [];
+  for (const p of parts) {
+    const i = p.lastIndexOf(':');
+    if (i > 0) {
+      const v = Number(p.slice(i + 1));
+      if (Number.isFinite(v) && v > 0) { parsed.push({ method: p.slice(0, i), amount: Math.round(v * 100) / 100 }); continue; }
+    }
+    parsed.push({ method: p, amount: 0 });
+  }
+  if (!parsed.length) return [{ method: 'outro', amount }];
+  if (parsed.length === 1 && parsed[0].amount === 0) return [{ method: parsed[0].method || 'outro', amount }];
+  const sum = parsed.reduce((s, x) => s + x.amount, 0);
+  const diff = Math.round((amount - sum) * 100) / 100;
+  if (diff > 0.005) parsed[parsed.length - 1].amount = Math.round((parsed[parsed.length - 1].amount + diff) * 100) / 100;
+  return parsed.filter((x) => x.amount > 0);
 }
 
 // Parte em dinheiro de uma movimentação. Vendas divididas usam "pix:20,dinheiro:30".
@@ -32,6 +77,27 @@ function cashPart(method: string, amount: number): number {
   }
   if (detailed) return Math.round(cash * 100) / 100;
   return parts.includes('dinheiro') ? amount : 0;
+}
+
+// Totais líquidos por forma: vendas menos sangrias/saídas, com o troco em PIX
+// saindo do PIX e entrando na gaveta (mesma regra da tela do caixa).
+function byMethodNet(movs: any[]): Record<string, number> {
+  const acc: Record<string, number> = {};
+  const add = (k: string, v: number) => {
+    if (!v) return;
+    const next = Math.round(((acc[k] || 0) + v) * 100) / 100;
+    if (next === 0) delete acc[k];
+    else acc[k] = next;
+  };
+  for (const m of movs || []) {
+    const amount = Number(m?.amount || 0);
+    const parts = methodParts(m);
+    if (m.kind === 'venda') parts.forEach((p) => add(p.method, p.amount));
+    else if (m.kind === 'sangria' || m.kind === 'saida') parts.forEach((p) => add(p.method, -p.amount));
+    else if (m.kind === 'troco' && cashPart(m.method, amount) > 0) add('dinheiro', -amount);
+    else if (m.kind === 'troco') { add('dinheiro', amount); add('pix', -amount); }
+  }
+  return acc;
 }
 
 // Esperado total (todas as formas) e esperado em dinheiro (gaveta).
@@ -100,19 +166,40 @@ function expectedCashByCurrency(
 
 export async function GET() {
   const open = await prisma.cashRegister.findFirst({ where: { status: 'aberto' }, include: { movements: true }, orderBy: { openedAt: 'desc' } });
-  const last = await prisma.cashRegister.findMany({ include: { movements: true }, orderBy: { openedAt: 'desc' }, take: 10 });
+  // histórico de sessões: guarda as últimas 50 para dar pra consultar sessões
+  // antigas (pedidos, resumo, cupom) mesmo com o caixa aberto
+  const last = await prisma.cashRegister.findMany({ include: { movements: true }, orderBy: { openedAt: 'desc' }, take: 50 });
   const turno = await prisma.setting.upsert({ where: { key: 'turno_number' }, update: {}, create: { key: 'turno_number', value: '1' } });
 
   // A observação do pedido guarda a moeda escolhida pelo cliente (pesos
   // uruguaios). Vai junto de cada venda para o caixa separar o dinheiro físico.
-  const ids = Array.from(new Set(last.flatMap((r) => r.movements.map((m) => m.orderId)).filter(Boolean)));
+  // Também mandamos um resumo do pedido (número, cliente, status, total) para
+  // listar os pedidos das sessões encerradas sem depender do limite da lista.
+  const ids = Array.from(new Set([...(open?.movements || []), ...last.flatMap((r) => r.movements)].map((m) => m.orderId).filter(Boolean)));
   const ords = ids.length
-    ? await prisma.order.findMany({ where: { id: { in: ids } }, select: { id: true, note: true } })
+    ? await prisma.order.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, note: true, number: true, customerName: true, status: true, total: true, cardFee: true, payment: true, type: true, createdAt: true },
+    })
     : [];
   const notaPorId = new Map(ords.map((o) => [o.id, o.note]));
+  const infoPorId = new Map(ords.map((o) => [o.id, {
+    number: o.number,
+    customerName: o.customerName,
+    status: o.status,
+    total: o.total,
+    cardFee: o.cardFee,
+    payment: o.payment,
+    type: o.type,
+    createdAt: o.createdAt,
+  }]));
   const annotate = (r: any) => r ? {
     ...r,
-    movements: (r.movements || []).map((m: any) => ({ ...m, orderNote: notaPorId.get(m.orderId) || '' })),
+    movements: (r.movements || []).map((m: any) => ({
+      ...m,
+      orderNote: notaPorId.get(m.orderId) || '',
+      orderInfo: m.orderId ? infoPorId.get(m.orderId) || null : null,
+    })),
   } : r;
 
   // Abertura e fechamento guardam a contagem em pesos no Setting (sem DDL).
@@ -121,24 +208,52 @@ export async function GET() {
   const porChave = new Map(rows.map((r) => [r.key, r.value]));
   const json = (k: string) => { try { return JSON.parse(porChave.get(k) || 'null'); } catch { return null; } };
 
+  // autor das movimentações manuais (sangrias/suprimentos/trocos)
+  const regIds = Array.from(new Set([...(open?.id ? [open.id] : []), ...last.map((r) => r.id)]));
+  const authorRows = regIds.length
+    ? await prisma.setting.findMany({ where: { key: { in: regIds.map((id) => authorsKey(id)) } } })
+    : [];
+  const authorsById = new Map(authorRows.map((m) => {
+    let value: Record<string, string> = {};
+    try { const o = JSON.parse(m.value); if (o && typeof o === 'object') value = o; } catch {}
+    return [m.key.replace('caixa_autores_', ''), value] as const;
+  }));
+  const attachAuthors = (r: any) => r ? {
+    ...r,
+    movements: (r.movements || []).map((m: any) => ({ ...m, createdBy: authorsById.get(r.id)?.[m.id] || '' })),
+  } : r;
+
   const history = last.map((r) => {
     const abre = json(`cashOpenPesos:${r.id}`);
-    return {
+    return attachAuthors({
       ...annotate(r),
       initialUyu: Number(abre?.initialUyu || 0),
       initialRate: Number(abre?.rate || 0),
       closeMeta: json(`cashClose:${r.id}`),
-    };
+    });
   });
   const abreAtual = open ? json(`cashOpenPesos:${open.id}`) : null;
+  // Pedidos "a receber" fora das mesas (retirada/entrega/balcão com pagamento
+  // em aberto): o fechamento avisa que eles ficam pendentes para o próximo caixa.
+  const abertos = await prisma.order.findMany({
+    where: { payment: { contains: 'em_aberto' }, status: { not: 'cancelado' }, tableId: null },
+    select: { id: true, number: true, customerName: true, type: true, status: true, total: true, cardFee: true, createdAt: true, turnoId: true, note: true, payment: true },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+  });
+  const receivables = abertos.map((o) => ({
+    ...o,
+    amount: Math.max(0, Math.round((Number(o.total || 0) - Number(o.cardFee || 0)) * 100) / 100),
+  }));
   return NextResponse.json({
-    open: open ? {
+    open: open ? attachAuthors({
       ...annotate(open),
       initialUyu: Number(abreAtual?.initialUyu || 0),
       initialRate: Number(abreAtual?.rate || 0),
-    } : null,
+    }) : null,
     history,
     turno: Number(turno.value),
+    receivables,
     checks: await readChecks(open?.id),
   });
 }
@@ -175,7 +290,7 @@ async function closeOpenTables(registerId: string, payment: string) {
   return { closedTables, sales };
 }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   if (b.action === 'open') {
     // fundo de caixa pode vir em reais + pesos uruguaios; guarda o total em
     // reais (moeda contábil) e a parte física em pesos no Setting
@@ -189,6 +304,18 @@ export async function POST(req: Request) {
       create: { key: `cashOpenPesos:${r.id}`, value: JSON.stringify({ initialBrl, initialUyu, rate }) },
       update: { value: JSON.stringify({ initialBrl, initialUyu, rate }) },
     });
+    // conferência da abertura (fundo, impressora, terminal) fica em Setting
+    const checks = b.checks && typeof b.checks === 'object'
+      ? { fundo: !!b.checks.fundo, impressora: !!b.checks.impressora, terminal: !!b.checks.terminal }
+      : null;
+    if (checks) {
+      const value = JSON.stringify({ checks, at: new Date().toISOString() });
+      await prisma.setting.upsert({ where: { key: `cashOpen:${r.id}` }, update: { value }, create: { key: `cashOpen:${r.id}`, value } });
+    }
+    const conferido = checks ? Object.entries(checks).filter(([, v]) => v).map(([k]) => k).join(', ') : '';
+    await prisma.auditLog.create({
+      data: { action: 'caixa_aberto', detail: `Fundo R$ ${initial.toFixed(2)}${conferido ? ` · Conferência: ${conferido}` : ''}` },
+    }).catch(() => {});
     await prisma.notification.create({ data: { kind: 'caixa', text: `Caixa aberto por ${b.operator}` } });
     return NextResponse.json({ ...r, initialUyu, initialRate: rate });
   }
@@ -211,6 +338,8 @@ export async function POST(req: Request) {
       await prisma.cashMovement.deleteMany({ where: { registerId: open.id, kind, orderId } });
     }
     const m = await prisma.cashMovement.create({ data: { registerId: open.id, kind, method: b.method || 'dinheiro', amount, reason: b.reason || '', orderId } });
+    const s = await getSession();
+    await addAuthor(open.id, m.id, s?.name || s?.email || open.operator || '');
     return NextResponse.json(m);
   }
   if (b.action === 'unmovement') {
@@ -277,6 +406,7 @@ export async function POST(req: Request) {
     const diffBrl = Math.round((countedBrl - esperado.reais) * 100) / 100;
     const diffUyu = Math.round((countedUyu - esperado.pesos) * 100) / 100;
     const r = await prisma.cashRegister.update({ where: { id: open.id }, data: { status: 'fechado', closedAt: new Date(), informed, expected } });
+    const byMethod = byMethodNet(movements);
     const closeMeta = {
       countedBrl: Math.round(countedBrl * 100) / 100,
       countedUyu: Math.round(countedUyu * 100) / 100,
@@ -288,6 +418,7 @@ export async function POST(req: Request) {
       diffCash: cashDiff,
       diffBrl,
       diffUyu,
+      byMethod,
       justification,
       at: new Date().toISOString(),
     };

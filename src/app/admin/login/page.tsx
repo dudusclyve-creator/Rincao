@@ -1,21 +1,36 @@
 'use client';
 import { useState } from 'react';
+import { validarNick, validarSenha } from '@/lib/validacao';
 
 export default function Login() {
   const [nick, setNick] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
+  // validação na hora: o erro aparece no campo enquanto o usuário digita
+  const [tocados, setTocados] = useState({ nick: false, password: false });
+  const [focado, setFocado] = useState('');
+  const tocar = (campo: 'nick' | 'password') => setTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
+  const erroNick = (tocados.nick || (focado === 'nick' && nick.length > 0)) ? validarNick(nick) : '';
+  const erroSenha = (tocados.password || (focado === 'password' && password.length > 0)) ? validarSenha(password) : '';
+  const borda = (erro: boolean, ok: boolean) => ({
+    border: `1px solid ${erro ? 'rgba(248,113,113,0.80)' : ok ? 'rgba(74,222,128,0.55)' : 'rgba(255,255,255,0.10)'}`,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setErr('');
+    setTocados({ nick: true, password: true });
+    const eNick = validarNick(nick);
+    if (eNick) { document.getElementById('login-nick')?.focus(); return; }
+    const eSenha = validarSenha(password);
+    if (eSenha) { document.getElementById('login-pass')?.focus(); return; }
+    setLoading(true);
     try {
       const r = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nick, password }),
+        body: JSON.stringify({ nick: nick.trim(), password }),
       }).then((x) => x.json());
       if (r.ok) location.href = '/admin';
       else setErr(r.error || 'Nick ou senha inválidos');
@@ -41,9 +56,14 @@ export default function Login() {
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Nick</label>
               <input
+                id="login-nick"
                 className="input w-full"
+                style={borda(!!erroNick, !!nick.trim() && !erroNick)}
+                aria-invalid={!!erroNick}
                 value={nick}
                 onChange={(e) => setNick(e.target.value)}
+                onFocus={() => setFocado('nick')}
+                onBlur={() => { setFocado(''); tocar('nick'); }}
                 placeholder="seu nick"
                 type="text"
                 autoCapitalize="none"
@@ -53,18 +73,27 @@ export default function Login() {
                 required
                 autoFocus
               />
-              <p className="text-[9px] text-gray-600 mt-1">Entre com o nick cadastrado na equipe — não precisa de e-mail.</p>
+              {erroNick
+                ? <p className="text-[10px] mt-1.5" style={{ color: '#fca5a5' }}>{erroNick}</p>
+                : <p className="text-[9px] text-gray-600 mt-1">Entre com o nick cadastrado na equipe — não precisa de e-mail.</p>}
             </div>
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1 block">Senha</label>
               <input
+                id="login-pass"
                 className="input w-full"
+                style={borda(!!erroSenha, password.length > 0 && !erroSenha)}
+                aria-invalid={!!erroSenha}
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setFocado('password')}
+                onBlur={() => { setFocado(''); tocar('password'); }}
                 placeholder="••••••"
+                autoComplete="current-password"
                 required
               />
+              {erroSenha && <p className="text-[10px] mt-1.5" style={{ color: '#fca5a5' }}>{erroSenha}</p>}
             </div>
           </div>
 

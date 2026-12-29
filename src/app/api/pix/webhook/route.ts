@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -10,7 +11,7 @@ async function handle(req: Request) {
   try {
     const url = new URL(req.url);
     let body: any = {};
-    try { body = await req.json(); } catch {}
+    try { body = await lerCorpo(req); } catch {}
     const type = String(url.searchParams.get('type') || url.searchParams.get('topic') || body?.type || body?.action || '');
     const paymentId = String(url.searchParams.get('data.id') || body?.data?.id || body?.id || '');
     if (!paymentId || (type && !/payment/i.test(type))) return NextResponse.json({ ok: true });

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -45,7 +46,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   // sobe/desce o entregador na ordem em que aparece (lista e despacho)
   if (b.action === 'move' && b.id) {
     const todos = await prisma.driver.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });

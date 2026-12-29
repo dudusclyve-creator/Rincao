@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -45,7 +46,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   const mp = await mpState();
   let mpAccount: { id: string; nickname: string; email: string } | null = null;
 

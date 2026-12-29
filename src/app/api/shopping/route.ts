@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -56,7 +57,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   const d = await ler();
   const texto = (v: any) => String(v || '').replace(/\s+/g, ' ').trim();
 

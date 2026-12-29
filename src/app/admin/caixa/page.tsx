@@ -28,6 +28,13 @@ const MOVEMENT_METHODS = [
   { id: 'pix', label: 'PIX', icon: Smartphone, color: '#22c55e' },
 ];
 
+// Conferência obrigatória antes de abrir o caixa.
+const OPEN_CHECKS = [
+  { id: 'fundo', label: 'Fundo de troco conferido (reais e pesos)' },
+  { id: 'impressora', label: 'Impressora testada' },
+  { id: 'terminal', label: 'Maquininha / terminal pronta' },
+];
+
 // Separa o pagamento de uma movimentacao em partes por forma de pagamento.
 // "pix:20,dinheiro:30" -> [{ method:'pix', amount:20 }, { method:'dinheiro', amount:30 }]
 // "pix" (sem valor) -> [{ method:'pix', amount: <valor da movimentacao> }]
@@ -169,6 +176,54 @@ function registerTotals(movs: any[], initial: number) {
   };
 }
 
+// Pedidos de uma sessão do caixa: cada venda (ou parcela de venda dividida)
+// vira uma linha com número do pedido, cliente, forma, valor e status.
+function sessionSales(h: any) {
+  const movs = h?.movements || [];
+  const vendaCount: Record<string, number> = {};
+  movs.forEach((m: any) => { if (m.kind === 'venda' && m.orderId) vendaCount[m.orderId] = (vendaCount[m.orderId] || 0) + 1; });
+  const out: {
+    key: string; orderId: string; orderNumber: number | null; customer: string; status: string;
+    method: string; amount: number; orderTotal: number; time: string; split: boolean;
+  }[] = [];
+  for (const m of movs) {
+    if (m.kind !== 'venda') continue;
+    const parts = methodParts(m);
+    const info = m.orderInfo || null;
+    const numFromReason = Number((String(m.reason || '').match(/#(\d+)/) || [])[1] || 0) || null;
+    const orderNumber = numFromReason || (Number(info?.number) || null);
+    const split = (m.orderId && vendaCount[m.orderId] > 1) || parts.length > 1;
+    parts.forEach((p, pi) => {
+      if (p.amount <= 0) return;
+      out.push({
+        key: `${m.id || m.createdAt}:${pi}`,
+        orderId: m.orderId || '',
+        orderNumber,
+        customer: info?.customerName || '',
+        status: info?.status || '',
+        method: p.method,
+        amount: p.amount,
+        orderTotal: info ? Math.max(0, Number(info.total || 0) - Number(info.cardFee || 0)) : Number(m.amount || 0),
+        time: m.createdAt,
+        split,
+      });
+    });
+  }
+  return out.sort((a, b) => (a.orderNumber ?? 0) - (b.orderNumber ?? 0) || new Date(a.time).getTime() - new Date(b.time).getTime());
+}
+
+// Números dos pedidos que aparecem nas movimentações da sessão (para o cupom
+// de sessões antigas não usar os números do turno atual).
+function sessionOrderNumbers(h: any): number[] {
+  const nums = new Set<number>();
+  for (const m of h?.movements || []) {
+    const fromReason = Number((String(m.reason || '').match(/#(\d+)/) || [])[1] || 0);
+    const n = fromReason || Number(m.orderInfo?.number || 0);
+    if (n > 0) nums.add(n);
+  }
+  return Array.from(nums).sort((a, b) => a - b);
+}
+
 // Quanto uma movimentação mexeu no dinheiro físico, já separado por moeda.
 // - venda: a observação do pedido diz se o cliente pagou em pesos
 // - movimento manual: a parte em pesos fica anotada no motivo "(N $U)"
@@ -282,6 +337,7 @@ function JustifiedMovements({ movements }: { movements: any[] }) {
                 <p className="text-[11px] font-bold break-words" style={{ color: '#e5e7eb' }}>{m.reason || (isIn ? 'Suprimento' : 'Sangria')}</p>
                 <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>
                   {isIn ? 'Suprimento' : 'Sangria'}{metodo ? ` • ${metodo}` : ''}
+                  {m.createdBy ? ` • por ${m.createdBy}` : ''}
                   {m.createdAt ? ` • ${new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
                 </p>
               </div>
@@ -332,6 +388,12 @@ function MovementItem({ m }: { m: any }) {
           <span className="text-[10px] font-bold" style={{ color: '#6b7280' }}>{methodLabel}</span>
           <span className="text-[10px]" style={{ color: '#4b5563' }}>•</span>
           <span className="text-[10px]" style={{ color: '#6b7280' }}>{new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+          {!isVenda && m.createdBy && (
+            <>
+              <span className="text-[10px]" style={{ color: '#4b5563' }}>•</span>
+              <span className="text-[10px] truncate" style={{ color: '#6b7280' }}>por {m.createdBy}</span>
+            </>
+          )}
         </div>
       </div>
       <div className="text-right shrink-0">
@@ -344,10 +406,12 @@ function MovementItem({ m }: { m: any }) {
   );
 }
 
-function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, onClose, onConfirm, onEndTurno }: { data: any; driverTotal: number; driverPending: number; openTables: { count: number; total: number }; uyuPorReal: number; onClose: () => void; onConfirm: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void; onEndTurno: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void }) {
+function CloseModal({ data, driverTotal, driverPending, openTables, pendingReceivables, uyuPorReal, onClose, onConfirm, onEndTurno }: { data: any; driverTotal: number; driverPending: number; openTables: { count: number; total: number }; pendingReceivables: { count: number; total: number }; uyuPorReal: number; onClose: () => void; onConfirm: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void; onEndTurno: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void }) {
   const [informed, setInformed] = useState(0);
   const [informedUyu, setInformedUyu] = useState(0);
   const [tablePayment, setTablePayment] = useState('dinheiro');
+  // aviso obrigatório quando ainda há pedido a receber fora das mesas
+  const [confirming, setConfirming] = useState<'close' | 'turno' | null>(null);
   const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
 
   const totals = useMemo(() => registerTotals(data.open.movements, Number(data.open.initial || 0)), [data]);
@@ -368,6 +432,11 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
   const initialUyu = Number(data.open.initialUyu || 0);
   const initialBrl = Math.max(0, Math.round((Number(data.open.initial || 0) - initialUyu / cambio) * 100) / 100);
   const conferido = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005;
+  const attempt = (kind: 'close' | 'turno') => {
+    if (pendingReceivables.count > 0) { setConfirming(kind); return; }
+    if (kind === 'close') onConfirm(contado, tablePayment, informed, informedUyu);
+    else onEndTurno(contado, tablePayment, informed, informedUyu);
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
@@ -525,19 +594,40 @@ function CloseModal({ data, driverTotal, driverPending, openTables, uyuPorReal, 
               </div>
             </div>
 
-          <div className="flex gap-2">
-            <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af' }}>Cancelar</button>
-            <button onClick={() => onConfirm(contado, tablePayment, informed, informedUyu)}
-              className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
-              style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
-              Fechar caixa
-            </button>
-            <button onClick={() => onEndTurno(contado, tablePayment, informed, informedUyu)}
-              className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
-              style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', boxShadow: '0 4px 20px rgba(245,158,11,0.3)' }}>
-              <span className="inline-flex items-center justify-center gap-1.5"><RefreshCw size={13} /> Encerrar turno</span>
-            </button>
-          </div>
+          {confirming ? (
+            <div className="space-y-2">
+              <div className="rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)' }}>
+                <p className="text-[11px] font-bold" style={{ color: '#fbbf24' }}>
+                  {pendingReceivables.count} pedido(s) a receber fora das mesas ({BRL(pendingReceivables.total)})
+                </p>
+                <p className="text-[10px] text-gray-400 leading-snug mt-0.5">
+                  Eles não são fechados com o caixa. Se {confirming === 'close' ? 'fechar agora' : 'encerrar o turno agora'}, vão ficar pendentes para o próximo caixa.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => setConfirming(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af' }}>Voltar</button>
+                <button onClick={() => { if (confirming === 'close') onConfirm(contado, tablePayment, informed, informedUyu); else onEndTurno(contado, tablePayment, informed, informedUyu); }}
+                  className="flex-[2] py-2.5 rounded-xl text-xs font-bold text-black pdv-btn-hover"
+                  style={{ background: 'linear-gradient(135deg, #fbbf24, #f59e0b)' }}>
+                  {confirming === 'close' ? 'Fechar mesmo assim' : 'Encerrar mesmo assim'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af' }}>Cancelar</button>
+              <button onClick={() => attempt('close')}
+                className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
+                style={{ background: 'linear-gradient(135deg, #e11d48, #be123c)', boxShadow: '0 4px 20px rgba(225,29,72,0.3)' }}>
+                Fechar caixa
+              </button>
+              <button onClick={() => attempt('turno')}
+                className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white pdv-btn-hover disabled:opacity-30"
+                style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', boxShadow: '0 4px 20px rgba(245,158,11,0.3)' }}>
+                <span className="inline-flex items-center justify-center gap-1.5"><RefreshCw size={13} /> Encerrar turno</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -594,6 +684,9 @@ export default function Caixa() {
   const [op, setOp] = useState('');
   const [initial, setInitial] = useState('');
   const [initialPesos, setInitialPesos] = useState(0);
+  // conferência obrigatória da abertura (fundo, impressora, terminal)
+  const [openChecks, setOpenChecks] = useState<Record<string, boolean>>({});
+  const openChecksOk = OPEN_CHECKS.every((c) => !!openChecks[c.id]);
   const [movType, setMovType] = useState('sangria');
   const [movMethod, setMovMethod] = useState('dinheiro');
   const [movAmount, setMovAmount] = useState(0);
@@ -860,6 +953,8 @@ export default function Caixa() {
   );
 
   const totals = registerTotals(data.open?.movements || [], Number(data.open?.initial || 0));
+  // sessões já encerradas: aparecem no histórico mesmo com o caixa aberto
+  const closedHistory = (data.history || []).filter((h: any) => h.status !== 'aberto');
   // "Vendas por pagamento": o troco em PIX já abate o PIX e soma na gaveta;
   // sangrias (inclusive pagamento de motoboy) já saem da forma usada.
   const byMethod: Record<string, number> = totals.byMethod;
@@ -975,7 +1070,7 @@ export default function Caixa() {
       byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
       trocosPix: t.trocosPix,
       cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, dinheiroReais: formas.reais, dinheiroPesos: formas.pesos, uyuPorReal: rate,
-      orderNumbers: (h as any).orderNumbers ?? turnoOrderNumbers,
+      orderNumbers: (h as any).orderNumbers ?? sessionOrderNumbers(h),
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
       deliveryDayCount: snapDay ? snapDay.count : dayDelivery.count,
       driverDay: snapDay ? snapDay.drivers : dayDelivery.drivers,
@@ -986,14 +1081,15 @@ export default function Caixa() {
   };
 
   const openCash = async () => {
-    if (!op.trim()) return;
+    if (!op.trim() || !openChecksOk) return;
     const initialValue = Math.max(0, Number(String(initial).replace(',', '.')) || 0);
     await fetch('/api/cash', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'open', operator: op.trim(), initial: initialValue, initialBrl: initialValue, initialUyu: Math.max(0, Number(initialPesos) || 0), uyuPorReal }),
+      body: JSON.stringify({ action: 'open', operator: op.trim(), initial: initialValue, initialBrl: initialValue, initialUyu: Math.max(0, Number(initialPesos) || 0), uyuPorReal, checks: openChecks }),
     });
     setInitial('');
     setInitialPesos(0);
+    setOpenChecks({});
     playCashSound();
     load();
   };
@@ -1108,7 +1204,33 @@ export default function Caixa() {
                 </div>
                 <p className="text-[10px] text-gray-500 mt-1">Câmbio 1 R$ = {uyuPorReal} $U · fundo total: {BRL((Number(String(initial).replace(',', '.')) || 0) + (Number(initialPesos) || 0) / (uyuPorReal > 0 ? uyuPorReal : 10))}</p>
               </div>
-              <button disabled={!op.trim()} onClick={openCash}
+              <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Conferência antes de abrir</p>
+                <div className="space-y-1.5">
+                  {OPEN_CHECKS.map((c) => {
+                    const done = !!openChecks[c.id];
+                    return (
+                      <button key={c.id} type="button" onClick={() => setOpenChecks((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-all"
+                        style={done
+                          ? { background: 'rgba(34,197,94,0.10)', border: '1px solid rgba(34,197,94,0.35)' }
+                          : { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                          style={done
+                            ? { background: 'rgba(34,197,94,0.25)', border: '1px solid rgba(34,197,94,0.6)', color: '#4ade80' }
+                            : { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.16)', color: '#5b6472' }}>
+                          <Check size={12} strokeWidth={done ? 3 : 2} />
+                        </span>
+                        <span className="text-[11px] font-bold" style={{ color: done ? '#86efac' : '#c0b8c8' }}>{c.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!openChecksOk && (
+                  <p className="text-[10px] text-gray-500 mt-2">Marque os três itens para liberar a abertura do caixa.</p>
+                )}
+              </div>
+              <button disabled={!op.trim() || !openChecksOk} onClick={openCash}
                 className="w-full py-3 rounded-xl text-sm font-bold text-white pdv-btn-hover disabled:opacity-30 mt-1"
                 style={{ background: 'linear-gradient(135deg, #22c55e, #16a34a)', boxShadow: '0 4px 20px rgba(34,197,94,0.3)' }}>
                 Abrir caixa
@@ -1116,120 +1238,6 @@ export default function Caixa() {
             </div>
           </div>
 
-          {data.history.length > 0 && (
-            <div className="mt-6">
-              <div className="flex items-center gap-2 mb-3">
-                <History size={14} className="text-gray-500" />
-                <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Histórico</h2>
-              </div>
-              <div className="space-y-2">
-                {data.history.map((h: any) => {
-                  const isOpen = h.status === 'aberto';
-                  const t = registerTotals(h.movements || [], Number(h.initial || 0));
-                  const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas, taxas = t.taxas;
-                  const expected = t.gaveta;
-                  const informed = h.informed ?? expected;
-                  const diff = informed - expected;
-                  const isExpanded = historyOpen === h.id;
-                  const byMethodH: Record<string, number> = t.byMethod;
-                  const rateH = Number(h.initialRate || uyuPorReal) || 10;
-                  const dinheiroH = dinheiroPorMoeda(h.movements || [], rateH, Number(h.initial || 0), Number(h.initialUyu || 0));
-                  const formasH = dinheiroDasFormas(h.movements || [], rateH);
-                  const contadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
-                  const contadoReais = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
-                  const diffReaisH = Math.round((contadoReais - dinheiroH.reais) * 100) / 100;
-                  const diffUyuH = Math.round((contadoUyu - dinheiroH.pesos) * 100) / 100;
-
-                  return (
-                    <div key={h.id} className="rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
-                      <div className="flex items-center justify-between px-3 py-2.5 cursor-pointer pdv-hover" onClick={() => setHistoryOpen(isExpanded ? null : h.id)}>
-                        <div className="flex items-center gap-2">
-                          <div className={`w-2 h-2 rounded-full ${isOpen ? 'bg-green-500 animate-pulse' : 'bg-gray-600'}`} />
-                          <span className="text-xs font-bold text-white">{h.operator}</span>
-                          <span className="text-[10px] text-gray-500">• {new Date(h.openedAt).toLocaleString('pt-BR')}</span>
-                          {!isOpen && h.closedAt && <span className="text-[10px] text-gray-600">→ {new Date(h.closedAt).toLocaleString('pt-BR')}</span>}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-white">{BRL(vendas)}</span>
-                          {isExpanded ? <ChevronUp size={12} className="text-gray-500" /> : <ChevronDown size={12} className="text-gray-500" />}
-                        </div>
-                      </div>
-                      {isExpanded && (
-                        <div className="px-3 pb-3 space-y-2" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
-                          <div className="pt-2 grid grid-cols-2 gap-2 text-[11px]">
-                            <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Inicial</p><p className="text-white font-black">{BRL(h.initial || 0)}</p>
-                              {Number(h.initialUyu || 0) > 0 && <p className="text-[10px] font-bold text-sky-400">+ {formatarPesoUruguaio(Number(h.initialUyu))}</p>}
-                            </div>
-                            <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Vendas</p><p className="text-green-400 font-black">{BRL(vendas)}</p>
-                            </div>
-                            {entradas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Suprimentos</p><p className="text-blue-400 font-black">{BRL(entradas)}</p>
-                            </div>}
-                            {saidas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Sangrias</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
-                            </div>}
-                            {t.trocosPix > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Trocos em PIX</p><p className="text-amber-400 font-black">{BRL(t.trocosPix)}</p>
-                            </div>}
-                            {taxas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                              <p className="text-gray-500 font-bold">Taxas MP</p><p className="text-red-400 font-black">{BRL(taxas)}</p>
-                            </div>}
-                          </div>
-                          <JustifiedMovements movements={h.movements || []} />
-                          <div className="flex flex-wrap gap-1.5">
-                            {PAYMENT_METHODS.map((p) => {
-                              const val = byMethodH[p.id] || 0;
-                              if (val === 0) return null;
-                              const Icon = p.icon;
-                              if (p.id === 'dinheiro' && formasH.pesos > 0) {
-                                return (
-                                  <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
-                                    <Icon size={8} />Dinheiro em reais: {BRL(formasH.reais)}
-                                  </span>
-                                );
-                              }
-                              return (
-                                <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
-                                  <Icon size={8} />{p.label}: {BRL(val)}
-                                </span>
-                              );
-                            })}
-                            {formasH.pesos > 0 && (
-                              <span className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
-                                <Coins size={8} />Dinheiro em pesos: {formatarPesoUruguaio(formasH.pesos)}
-                              </span>
-                            )}
-                            {extraMethods(byMethodH).map(([k, v]) => (
-                              <span key={k} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.06)', color: '#d1d5db' }}>
-                                {k}: {BRL(v)}
-                              </span>
-                            ))}
-                          </div>
-                          {!isOpen && (
-                            <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
-                              <div className="flex items-center gap-2 text-[11px] flex-wrap">
-                                <span className="text-gray-400">Gaveta em reais: <span className="text-white font-bold">{BRL(dinheiroH.reais)}</span></span>
-                                <span className="text-gray-400">Gaveta em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(dinheiroH.pesos)}</span></span>
-                                <span className="text-gray-400">Contado em reais: <span className="text-white font-bold">{BRL(contadoReais)}</span></span>
-                                <span className="text-gray-400">Contado em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(contadoUyu)}</span></span>
-                                <span className={`font-bold ${diffReaisH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. reais: {diffReaisH >= 0 ? '+' : ''}{BRL(diffReaisH)}</span>
-                                <span className={`font-bold ${diffUyuH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. pesos: {diffUyuH >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyuH))}</span>
-                              </div>
-                              <button onClick={(e) => { e.stopPropagation(); printClose(h); }} className="px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                <span className="inline-flex items-center gap-1"><Printer size={11} /> Imprimir</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <>
@@ -1475,7 +1483,178 @@ export default function Caixa() {
         </>
       )}
 
-      {showCloseModal && <CloseModal data={data} driverTotal={driverTotal} driverPending={driverPending} openTables={openTables} uyuPorReal={uyuPorReal} onClose={() => setShowCloseModal(false)} onConfirm={closeCash} onEndTurno={endTurno} />}
+      {closedHistory.length > 0 && (
+        <div className={!data.open ? 'max-w-md mx-auto mt-6' : 'mt-6'}>
+          <div className="flex items-center gap-2 mb-1">
+            <History size={14} className="text-gray-500" />
+            <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Sessões anteriores</h2>
+            <span className="text-[10px] font-bold text-gray-600">({closedHistory.length})</span>
+          </div>
+          <p className="text-[10px] text-gray-600 mb-3">Toque em uma sessão para ver o resumo, os pedidos, a gaveta e imprimir o cupom.</p>
+          <div className="space-y-2">
+            {closedHistory.map((h: any) => {
+              const t = registerTotals(h.movements || [], Number(h.initial || 0));
+              const vendas = t.vendas, entradas = t.entradas, saidas = t.saidas, taxas = t.taxas;
+              const expected = t.gaveta;
+              const informed = h.informed ?? expected;
+              const isExpanded = historyOpen === h.id;
+              const storedByMethod = h.closeMeta?.byMethod && typeof h.closeMeta.byMethod === 'object' ? h.closeMeta.byMethod : null;
+              const byMethodH: Record<string, number> = storedByMethod
+                ? Object.fromEntries(Object.entries(storedByMethod).map(([k, v]) => [k, Number(v) || 0]))
+                : t.byMethod;
+              const rateH = Number(h.initialRate || uyuPorReal) || 10;
+              const dinheiroH = dinheiroPorMoeda(h.movements || [], rateH, Number(h.initial || 0), Number(h.initialUyu || 0));
+              const formasH = dinheiroDasFormas(h.movements || [], rateH);
+              const contadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
+              const contadoReais = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
+              const diffReaisH = Math.round((contadoReais - dinheiroH.reais) * 100) / 100;
+              const diffUyuH = Math.round((contadoUyu - dinheiroH.pesos) * 100) / 100;
+              const salesH = sessionSales(h);
+              const ordersCountH = new Set(salesH.map((s) => s.orderId || s.orderNumber || s.key)).size;
+
+              return (
+                <div key={h.id} className="rounded-xl overflow-hidden" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div className="flex items-center justify-between px-3 py-2.5 cursor-pointer pdv-hover" onClick={() => setHistoryOpen(isExpanded ? null : h.id)}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-2 h-2 rounded-full bg-gray-600 shrink-0" />
+                      <span className="text-xs font-bold text-white truncate">{h.operator}</span>
+                      <span className="text-[10px] text-gray-500 truncate">• {new Date(h.openedAt).toLocaleString('pt-BR')}</span>
+                      {h.closedAt && <span className="text-[10px] text-gray-600 truncate">→ {new Date(h.closedAt).toLocaleString('pt-BR')}</span>}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <p className="text-xs font-bold text-white">{BRL(vendas)}</p>
+                        <p className="text-[9px] font-bold text-gray-600">{ordersCountH} pedido{ordersCountH === 1 ? '' : 's'}</p>
+                      </div>
+                      {isExpanded ? <ChevronUp size={12} className="text-gray-500" /> : <ChevronDown size={12} className="text-gray-500" />}
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div className="px-3 pb-3 space-y-2" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+                      <div className="pt-2 grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Inicial</p><p className="text-white font-black">{BRL(h.initial || 0)}</p>
+                          {Number(h.initialUyu || 0) > 0 && <p className="text-[10px] font-bold text-sky-400">+ {formatarPesoUruguaio(Number(h.initialUyu))}</p>}
+                        </div>
+                        <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Vendas</p><p className="text-green-400 font-black">{BRL(vendas)}</p>
+                        </div>
+                        {entradas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Suprimentos</p><p className="text-blue-400 font-black">{BRL(entradas)}</p>
+                        </div>}
+                        {saidas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Sangrias</p><p className="text-red-400 font-black">{BRL(saidas)}</p>
+                        </div>}
+                        {t.trocosPix > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Trocos em PIX</p><p className="text-amber-400 font-black">{BRL(t.trocosPix)}</p>
+                        </div>}
+                        {taxas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                          <p className="text-gray-500 font-bold">Taxas MP</p><p className="text-red-400 font-black">{BRL(taxas)}</p>
+                        </div>}
+                      </div>
+                      <JustifiedMovements movements={h.movements || []} />
+                      <div className="flex flex-wrap gap-1.5">
+                        {PAYMENT_METHODS.map((p) => {
+                          const val = byMethodH[p.id] || 0;
+                          if (val === 0) return null;
+                          const Icon = p.icon;
+                          if (p.id === 'dinheiro' && formasH.pesos > 0) {
+                            return (
+                              <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
+                                <Icon size={8} />Dinheiro em reais: {BRL(formasH.reais)}
+                              </span>
+                            );
+                          }
+                          return (
+                            <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
+                              <Icon size={8} />{p.label}: {BRL(val)}
+                            </span>
+                          );
+                        })}
+                        {formasH.pesos > 0 && (
+                          <span className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
+                            <Coins size={8} />Dinheiro em pesos: {formatarPesoUruguaio(formasH.pesos)}
+                          </span>
+                        )}
+                        {extraMethods(byMethodH).map(([k, v]) => (
+                          <span key={k} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.06)', color: '#d1d5db' }}>
+                            {k}: {BRL(v)}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500">Pedidos da sessão</p>
+                          <span className="text-[10px] font-bold text-gray-600">
+                            {ordersCountH === 0 ? 'nenhum pedido' : `${ordersCountH} pedido${ordersCountH > 1 ? 's' : ''} • ${BRL(vendas)}`}
+                            {salesH.length > ordersCountH ? ` • ${salesH.length} pagamentos` : ''}
+                          </span>
+                        </div>
+                        {salesH.length === 0 ? (
+                          <p className="text-[11px] text-gray-600 text-center py-2">Nenhuma venda nesta sessão.</p>
+                        ) : (
+                          <div className="space-y-1 max-h-[280px] overflow-y-auto scrollbar-hide">
+                            {salesH.map((s) => {
+                              const st = statusMeta(s.status);
+                              const info = PAYMENT_METHODS.find((p) => p.id === s.method);
+                              const color = info?.color || '#9ca3af';
+                              const label = info?.label || s.method;
+                              return (
+                                <div key={s.key} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                                  <div className="w-14 shrink-0 text-center">
+                                    <p className="text-[8px] uppercase tracking-wider font-bold" style={{ color: '#6b7280' }}>Pedido</p>
+                                    {s.orderNumber ? (
+                                      <a href={`/admin/pedidos?pedido=${s.orderNumber}`} title="Abrir este pedido no painel"
+                                        className="text-sm font-black leading-tight inline-flex items-center gap-0.5 hover:underline"
+                                        style={{ color }}>
+                                        #{s.orderNumber}<ArrowUpRight size={9} />
+                                      </a>
+                                    ) : (
+                                      <p className="text-sm font-black leading-tight" style={{ color }}>—</p>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-[11px] font-bold text-white truncate">{s.customer || 'Sem nome'}</p>
+                                    <p className="text-[9px] flex items-center gap-1 flex-wrap font-bold leading-tight mt-0.5" style={{ color: '#6b7280' }}>
+                                      <Clock size={8} /> {new Date(s.time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                      <span style={{ color }}>• {label}</span>
+                                      {s.split && <span>• dividido</span>}
+                                      {st && <span style={{ color: st.color }}>• {st.label}</span>}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p className="text-[11px] font-black tabular-nums" style={{ color }}>{BRL(s.amount)}</p>
+                                    {s.split && s.orderTotal > 0 && <p className="text-[9px] font-bold" style={{ color: '#6b7280' }}>de {BRL(s.orderTotal)}</p>}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+                        <div className="flex items-center gap-2 text-[11px] flex-wrap">
+                          <span className="text-gray-400">Gaveta em reais: <span className="text-white font-bold">{BRL(dinheiroH.reais)}</span></span>
+                          <span className="text-gray-400">Gaveta em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(dinheiroH.pesos)}</span></span>
+                          <span className="text-gray-400">Contado em reais: <span className="text-white font-bold">{BRL(contadoReais)}</span></span>
+                          <span className="text-gray-400">Contado em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(contadoUyu)}</span></span>
+                          <span className={`font-bold ${diffReaisH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. reais: {diffReaisH >= 0 ? '+' : ''}{BRL(diffReaisH)}</span>
+                          <span className={`font-bold ${diffUyuH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. pesos: {diffUyuH >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyuH))}</span>
+                        </div>
+                        <button onClick={(e) => { e.stopPropagation(); printClose(h); }} className="px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover shrink-0 ml-2" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <span className="inline-flex items-center gap-1"><Printer size={11} /> Imprimir</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {showCloseModal && <CloseModal data={data} driverTotal={driverTotal} driverPending={driverPending} openTables={openTables} pendingReceivables={{ count: receivables.length, total: receivableTotal }} uyuPorReal={uyuPorReal} onClose={() => setShowCloseModal(false)} onConfirm={closeCash} onEndTurno={endTurno} />}
       {closeResult && <SuccessModal expectedBrl={Number(closeResult.expectedBrl ?? 0)} expectedUyu={Number(closeResult.expectedUyu ?? 0)} informedBrl={Number(closeResult.informedBrl ?? 0)} informedUyu={Number(closeResult.informedUyu ?? 0)} diffBrl={Number(closeResult.diffBrl ?? 0)} diffUyu={Number(closeResult.diffUyu ?? 0)} driverPending={closeResult.driverPending ?? 0} closedTables={closeResult.closedTables ?? 0} onClose={() => setCloseResult(null)} onPrint={() => { printClose(closeResult); setCloseResult(null); }} />}
 
       {/* Modal Motoboys */}

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -166,7 +167,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await lerCorpo(req).catch(() => ({}));
 
   if (b.action === 'geocode') {
     const id = String(b.orderId || '');

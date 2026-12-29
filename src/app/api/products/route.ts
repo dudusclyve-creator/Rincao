@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -27,7 +28,7 @@ export async function GET() {
   return NextResponse.json(decorated);
 }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   const p = await prisma.product.create({ data: {
     name: b.name, description: b.description || '', price: Number(b.price), promoPrice: b.promoPrice ? Number(b.promoPrice) : null,
     photoUrl: b.photoUrl || '', categoryId: b.categoryId, available: b.available ?? true,
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   return NextResponse.json(p);
 }
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   // Nova ordem (drag & drop) dentro da categoria: grava a posicao de todos.
   if (b.action === 'reorder' && Array.isArray(b.ids)) {
     await prisma.$transaction(

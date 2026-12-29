@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 // Arquitetura de impressão real:
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 //    envia bytes ESC/POS via USB (node-usb/escpos) ou rede (socket TCP 9100).
 // 3) QZ Tray / RawBT: o payload `text` pode ser enviado por esses apps.
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   console.log('[PRINT]', b.printer || 'Padrao', (b.text || '').slice(0, 200));
   // TODO: integrar com serviço local via TCP quando configurado (PRINT_BRIDGE_URL)
   const bridge = process.env.PRINT_BRIDGE_URL;

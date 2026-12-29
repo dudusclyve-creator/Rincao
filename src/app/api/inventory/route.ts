@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -11,7 +12,7 @@ export async function GET() {
   return NextResponse.json(items.map((i) => ({ ...i, cost: data.inventoryCosts[i.id] || 0 })));
 }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   if (b.action === 'create') {
     const item = await prisma.inventoryItem.create({ data: { name: b.name, unit: b.unit || 'un', qty: Number(b.qty || 0), minQty: Number(b.minQty || 0) } });
     if (b.cost !== undefined) await saveInventoryCost(item.id, Number(b.cost));

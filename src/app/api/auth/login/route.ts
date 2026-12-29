@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 import { prisma } from '@/lib/db';
 import bcrypt from 'bcryptjs';
 import { signSession } from '@/lib/auth';
@@ -33,7 +34,7 @@ async function findUserByNick(ident: string) {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
+  const body = await lerCorpo(req).catch(() => ({}));
   const ident = String(body.nick ?? body.username ?? body.email ?? '').trim();
   const password = String(body.password ?? '');
   const user = await findUserByNick(ident);

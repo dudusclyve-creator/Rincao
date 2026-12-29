@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -26,7 +27,7 @@ const layoutData = (t: any) => ({
 
 export async function GET() { return NextResponse.json(await prisma.tableMap.findMany({ where: { active: true }, orderBy: { number: 'asc' } })); }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   if (b.action === 'create') {
     // numero sempre vem do servidor: conta todas as mesas (inclusive as
     // removidas) para nunca repetir um numero que ainda existe no histórico

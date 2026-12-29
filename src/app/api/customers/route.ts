@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   if (!b.id) return NextResponse.json({ error: 'id required' }, { status: 400 });
   const data: any = {};
   if (b.tier !== undefined) data.tier = b.tier;

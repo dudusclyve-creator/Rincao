@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -9,7 +10,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   if (b.action === 'toggle') {
     const p = await prisma.promotion.update({ where: { id: b.id }, data: { active: b.active } });
     return NextResponse.json(p);

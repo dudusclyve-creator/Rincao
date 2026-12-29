@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   const sess = await getSession();
 
   let b: any = {};
-  try { b = await req.json(); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
+  try { b = await lerCorpo(req); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
   const orderId = String(b?.orderId || '');
   const publicOrder = !sess;
   if (publicOrder && !orderId) return NextResponse.json({ error: 'Sessao expirada' }, { status: 401 });

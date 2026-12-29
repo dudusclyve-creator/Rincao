@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { getSession } from '@/lib/auth';
@@ -10,7 +11,7 @@ export async function POST(req: Request) {
   if (!sess) return NextResponse.json({ error: 'Sessao expirada' }, { status: 401 });
 
   let b: any = {};
-  try { b = await req.json(); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
+  try { b = await lerCorpo(req); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
   const orderId = String(b?.orderId || '');
   if (!orderId) return NextResponse.json({ error: 'Pedido nao informado' }, { status: 400 });
 

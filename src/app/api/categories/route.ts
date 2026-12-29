@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
 
 export async function GET() { return NextResponse.json(await prisma.category.findMany({ orderBy: { order: 'asc' } })); }
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   return NextResponse.json(await prisma.category.create({ data: { name: b.name, order: Number(b.order || 0) } }));
 }
 export async function PATCH(req: Request) {
-  const b = await req.json();
+  const b = await lerCorpo(req);
   // Nova ordem (drag & drop): grava a posicao de todas de uma vez. Trocar apenas
   // "order" entre duas categorias falhava quando as duas tinham o mesmo numero.
   if (b.action === 'reorder' && Array.isArray(b.ids)) {

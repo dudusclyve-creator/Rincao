@@ -4,6 +4,8 @@ import dynamic from 'next/dynamic';
 import { useCart } from '@/lib/store';
 import { isOpenNow, buildWhatsMessage, showToast, maskPhone, maskCpf, docValido, waNumber, openWhatsApp, norm, titleCase, formatCoords, mapsRouteLink, absoluteUrl, type CartAddon, type Coords } from '@/lib/utils';
 import { parseAddress as parseAddressText, flattenZones } from '@/lib/address';
+import { numero as lerNumero } from '@/lib/entrada';
+import { validarNome, validarTelefone, validarRua, validarNumero, validarCep } from '@/lib/validacao';
 import { PixQr } from '@/components/PixQr';
 import { MoedaProvider, useMoeda, formatarMoeda } from '@/lib/moeda';
 import MoedaSelector from '@/components/MoedaSelector';
@@ -88,6 +90,14 @@ function CardapioPageInner() {
   const [deliveryCep, setDeliveryCep] = useState('');
   const [cepLoading, setCepLoading] = useState(false);
   const [deliveryCoords, setDeliveryCoords] = useState<Coords | null>(null);
+  // validação na hora do endereço (rua, número aceitando s/n, CEP de 8 dígitos)
+  const [addrTocados, setAddrTocados] = useState<Record<string, boolean>>({});
+  const [addrFocado, setAddrFocado] = useState('');
+  const addrVer = (campo: string) => !!addrTocados[campo] || addrFocado === campo;
+  const addrTocar = (campo: string) => setAddrTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
+  const erroCep = addrVer('cep') ? validarCep(deliveryCep) : '';
+  const erroRua = addrVer('rua') ? validarRua(deliveryStreet) : '';
+  const erroNum = addrVer('num') ? validarNumero(deliveryNum) : '';
   const cart = useCart();
   const tabsRef = useRef<HTMLDivElement>(null);
   const [deliveryZones, setDeliveryZones] = useState<Record<string, { name: string; fee: number }[]>>(DELIVERY_ZONES_FALLBACK);
@@ -453,7 +463,7 @@ function CardapioPageInner() {
                         </div>
                         {p.promoPrice && <span className="absolute top-0 left-0 rounded-br-lg rounded-tl-lg px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-black text-white bg-red-600 shadow-md z-10">-{Math.round(Math.abs((p.promoPrice - p.price) / p.price) * 100)}%</span>}
                       </div>
-                      {soldOut && <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 rounded-md px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-bold text-white bg-red-600 shadow-lg z-10">Indisponível</span>}
+                      {soldOut && <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 rounded-md px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-bold text-white bg-red-600 shadow-lg z-10">Esgotado</span>}
                       <div className="flex-1 min-w-0 flex flex-col justify-between" style={{ opacity: soldOut ? 0.5 : 1 }}>
                         <div className="min-w-0">
                           <div className="flex items-start gap-1.5">
@@ -646,23 +656,36 @@ function CardapioPageInner() {
                 <p className="text-[9px] font-semibold tracking-widest mb-2.5 text-gray-400">{titleCase(deliveryBairro)}, {titleCase(deliveryCity)}</p>
                 <div className="space-y-2">
                   <div className="flex gap-2">
-                    <input className="w-32 shrink-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CEP" inputMode="numeric" value={deliveryCep}
+                    <input className="w-32 shrink-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CEP" inputMode="numeric" aria-invalid={!!erroCep} value={deliveryCep}
+                      style={erroCep ? { borderColor: '#f87171' } : undefined}
                       onChange={(e) => {
                         const v = e.target.value.replace(/\D/g, '').slice(0, 8);
                         setDeliveryCep(v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v);
                       }}
-                      onBlur={() => buscarCep(deliveryCep)} />
-                    <button type="button" onClick={() => buscarCep(deliveryCep)} disabled={cepLoading}
+                      onFocus={() => setAddrFocado('cep')}
+                      onBlur={() => { setAddrFocado(''); addrTocar('cep'); if (String(deliveryCep).replace(/\D/g, '').length === 8) buscarCep(deliveryCep); }} />
+                    <button type="button" onClick={() => { addrTocar('cep'); if (!validarCep(deliveryCep)) buscarCep(deliveryCep); }} disabled={cepLoading}
                       className="shrink-0 rounded-xl px-3 text-[10px] font-bold transition-all hover:brightness-110 active:scale-95 disabled:opacity-50"
                       style={{ background: 'rgba(107,58,31,0.08)', color: '#6b3a1f', border: '1px solid rgba(107,58,31,0.15)' }}>
                       {cepLoading ? 'Buscando...' : 'Buscar CEP'}
                     </button>
                   </div>
-                  <input className="w-full rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Rua *" value={deliveryStreet} onChange={(e) => setDeliveryStreet(e.target.value)} />
+                  {erroCep && <p className="text-[10px] px-1" style={{ color: '#dc2626' }}>{erroCep}</p>}
+                  <div>
+                    <input className="w-full rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Rua *" aria-invalid={!!erroRua} value={deliveryStreet}
+                      style={erroRua ? { borderColor: '#f87171' } : undefined}
+                      onChange={(e) => setDeliveryStreet(e.target.value)} onFocus={() => setAddrFocado('rua')} onBlur={() => { setAddrFocado(''); addrTocar('rua'); }} />
+                    {erroRua && <p className="text-[10px] mt-1 px-1" style={{ color: '#dc2626' }}>{erroRua}</p>}
+                  </div>
                   <div className="flex gap-2">
-                    <input className="w-20 shrink-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Número *" value={deliveryNum} onChange={(e) => setDeliveryNum(e.target.value)} />
+                    <div className="w-20 shrink-0">
+                      <input className="w-full rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Número *" aria-invalid={!!erroNum} value={deliveryNum}
+                        style={erroNum ? { borderColor: '#f87171' } : undefined}
+                        onChange={(e) => setDeliveryNum(e.target.value)} onFocus={() => setAddrFocado('num')} onBlur={() => { setAddrFocado(''); addrTocar('num'); }} />
+                    </div>
                     <input className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-[11px] outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Complemento" value={deliveryComp} onChange={(e) => setDeliveryComp(e.target.value)} />
                   </div>
+                  {erroNum && <p className="text-[10px] mt-1 px-1" style={{ color: '#dc2626' }}>{erroNum}</p>}
                 </div>
                 {/* ponto exato: toque no mapa para marcar a entrada do prédio */}
                 <div className="mt-3">
@@ -682,7 +705,9 @@ function CardapioPageInner() {
                   />
                 </div>
                 <button onClick={() => {
-                   if (!deliveryStreet || !deliveryNum) { showToast('Informe Rua e Número', 'warning'); return; }
+                   addrTocar('rua'); addrTocar('num'); addrTocar('cep');
+                   const eRua = validarRua(deliveryStreet); const eNum = validarNumero(deliveryNum); const eCep = validarCep(deliveryCep);
+                   if (eRua || eNum || eCep) { showToast(eRua || eNum || eCep, 'warning'); return; }
                    const fullAddr = `${deliveryStreet}, ${deliveryNum}${deliveryComp ? ' - ' + deliveryComp : ''} - ${deliveryBairro}, ${deliveryCity}`;
                     setAddressText(fullAddr);
                     try {
@@ -1174,6 +1199,30 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   const { fmt, moeda, uyuPorReal } = useMoeda();
   const cart = useCart();
   const [f, setF] = useState({ name: '', phone: '', cpf: '', payment: 'pix', changeFor: '' });
+  // Validação na hora: o campo mostra o erro enquanto o cliente digita (ou
+  // depois de sair dele) e volta ao normal assim que fica válido. CPF/CNPJ
+  // aceita os 11 dígitos do CPF ou os 14 do CNPJ (docValido).
+  const [tocados, setTocados] = useState<Record<string, boolean>>({});
+  const [focado, setFocado] = useState('');
+  const tocar = (campo: string) => setTocados((t) => (t[campo] ? t : { ...t, [campo]: true }));
+  const ver = (campo: string) => !!tocados[campo] || focado === campo;
+  const estiloCampo = (erro: boolean, ok: boolean) => ({
+    border: `1px solid ${erro ? '#f87171' : ok ? '#4ade80' : '#e5e7eb'}`,
+  });
+  const erroNome = ver('name') ? validarNome(f.name) : '';
+  const erroTelefone = ver('phone') ? validarTelefone(f.phone) : '';
+  const cpfDigitsVal = String(f.cpf || '').replace(/\D/g, '');
+  const erroDoc = ver('cpf') && cpfDigitsVal.length > 0 && !docValido(cpfDigitsVal)
+    ? (cpfDigitsVal.length <= 11 ? 'CPF incompleto — informe os 11 dígitos ou deixe em branco' : 'CNPJ incompleto — informe os 14 dígitos ou deixe em branco')
+    : '';
+  const docOk = cpfDigitsVal.length > 0 && docValido(cpfDigitsVal);
+  const nomeOk = !!String(f.name || '').trim() && !validarNome(f.name);
+  const telefoneOk = !!String(f.phone || '').trim() && !validarTelefone(f.phone);
+  const trocoTexto = String(f.changeFor ?? '').trim();
+  const trocoNum = trocoTexto === '' ? 0 : lerNumero(trocoTexto);
+  const erroTroco = ver('changeFor') && trocoTexto !== '' && (trocoNum === undefined || trocoNum <= 0)
+    ? 'Valor inválido — use, por exemplo, 100 ou 100,00'
+    : '';
   const [done, setDone] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -1307,11 +1356,13 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
       showToast(msg, 'warning', 5000);
     };
     if (!deliveryType) { warn('Escolha como receber para finalizar'); return; }
-    if (!f.name || !f.phone) { warn('Informe nome e telefone'); return; }
-    if (f.phone.replace(/\D/g, '').length < 8) { warn('Telefone incompleto — informe DDD + número (BR) ou +598...'); return; }
+    setTocados((t) => ({ ...t, name: true, phone: true, cpf: true }));
+    if (validarNome(f.name)) { warn(validarNome(f.name)); return; }
+    if (validarTelefone(f.phone)) { warn(validarTelefone(f.phone)); return; }
     if (deliveryType === 'entrega' && !addrOk) { warn('Informe o endereço da entrega'); return; }
     const cpfDigits = emitNota ? (f.cpf || '').replace(/\D/g, '') : '';
     if (cpfDigits.length > 0 && !docValido(cpfDigits)) { warn('CPF/CNPJ incompleto — complete os 11 dígitos do CPF ou 14 do CNPJ, ou deixe em branco'); return; }
+    if (trocoTexto !== '' && (trocoNum === undefined || trocoNum <= 0)) { warn('Valor do troco inválido — use, por exemplo, 100 ou 100,00'); return; }
     if (deliveryType === 'entrega' && restaurant.minOrder && cart.subtotal < restaurant.minOrder) {
       warn(`Pedido mínimo: ${fmt(restaurant.minOrder)}`); return;
     }
@@ -1560,7 +1611,7 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
   }
 
   const cambio = moeda === 'UYU' && uyuPorReal > 0 ? uyuPorReal : 1;
-  const changeForBrl = f.payment === 'dinheiro' && f.changeFor ? (parseFloat(f.changeFor.replace(',', '.')) || 0) / cambio : 0;
+  const changeForBrl = f.payment === 'dinheiro' && f.changeFor ? (lerNumero(f.changeFor) || 0) / cambio : 0;
   const change = f.payment === 'dinheiro' && f.changeFor ? Math.max(0, changeForBrl - total) : 0;
   // pix/cartão são cobrados sempre em reais; só o dinheiro pode ser visto em pesos
   const fmtPg = (v: number) => formatarMoeda(Number(v) || 0, f.payment === 'dinheiro' ? moeda : 'BRL', uyuPorReal);
@@ -1592,8 +1643,15 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
           )}
 
           <div className="space-y-2.5">
-            <input className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Seu nome *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <input className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="Telefone * (ex: 55 99999-9999 ou +598 99 123 456)" inputMode="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: maskPhone(e.target.value) })} />
+            <div>
+              <input aria-invalid={!!erroNome} className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" style={estiloCampo(!!erroNome, nomeOk)} placeholder="Seu nome *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} onFocus={() => setFocado('name')} onBlur={() => { setFocado(''); tocar('name'); }} />
+              {erroNome && <p className="text-[10px] mt-1 px-1" style={{ color: '#dc2626' }}>{erroNome}</p>}
+            </div>
+            <div>
+              <input aria-invalid={!!erroTelefone} className="w-full rounded-xl px-4 py-3 text-sm outline-none bg-gray-50 border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" style={estiloCampo(!!erroTelefone, telefoneOk)} placeholder="Telefone * (ex: 55 99999-9999 ou +598 99 123 456)" inputMode="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: maskPhone(e.target.value) })} onFocus={() => setFocado('phone')} onBlur={() => { setFocado(''); tocar('phone'); }} />
+              {erroTelefone && <p className="text-[10px] mt-1 px-1" style={{ color: '#dc2626' }}>{erroTelefone}</p>}
+              {!erroTelefone && telefoneOk && focado === 'phone' && <p className="text-[10px] mt-1 px-1" style={{ color: '#16a34a' }}>Telefone ok</p>}
+            </div>
             {deliveryType === 'entrega' && (
               <div className="rounded-xl p-3" style={{ background: addrOk ? '#f0fdf4' : '#fff7ed', border: `1px solid ${addrOk ? '#bbf7d0' : '#fed7aa'}` }}>
                 <p className="text-[11px] font-bold" style={{ color: addrOk ? '#166534' : '#c2410c' }}>
@@ -1611,7 +1669,9 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
               </label>
               {emitNota && (
                 <>
-                  <input autoFocus className="mt-2.5 w-full rounded-xl px-4 py-3 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder="CPF ou CNPJ (opcional — para a nota fiscal)" inputMode="numeric" maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} />
+                  <input autoFocus aria-invalid={!!erroDoc} className="mt-2.5 w-full rounded-xl px-4 py-3 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" style={estiloCampo(!!erroDoc, docOk)} placeholder="CPF ou CNPJ (opcional — para a nota fiscal)" inputMode="numeric" maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} onFocus={() => setFocado('cpf')} onBlur={() => { setFocado(''); tocar('cpf'); }} />
+                  {erroDoc && <p className="text-[10px] mt-1.5" style={{ color: '#dc2626' }}>{erroDoc}</p>}
+                  {!erroDoc && docOk && <p className="text-[10px] mt-1.5" style={{ color: '#16a34a' }}>{cpfDigitsVal.length === 14 ? 'CNPJ' : 'CPF'} ok</p>}
                   <p className="text-[10px] text-gray-400 mt-1.5">Se preencher, o CPF/CNPJ entra como destinatário da nota. Sem documento a nota sai como consumidor não identificado.</p>
                 </>
               )}
@@ -1633,9 +1693,10 @@ function CheckoutModal({ restaurant, onClose, deliveryType, setDeliveryType, app
 
           {f.payment === 'dinheiro' && (
             <div className="mt-3 p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-              <input type="number" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" placeholder={moeda === 'UYU' ? 'Troco para quanto? (em $U)' : 'Troco para quanto?'} value={f.changeFor} onChange={(e) => setF({ ...f, changeFor: e.target.value })} />
+              <input type="text" inputMode="decimal" aria-invalid={!!erroTroco} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none bg-white border border-gray-200 text-gray-900 focus:border-gray-400 transition-colors" style={erroTroco ? { borderColor: '#f87171' } : undefined} placeholder={moeda === 'UYU' ? 'Troco para quanto? (em $U)' : 'Troco para quanto?'} value={f.changeFor} onChange={(e) => setF({ ...f, changeFor: e.target.value })} onFocus={() => setFocado('changeFor')} onBlur={() => { setFocado(''); tocar('changeFor'); }} />
+              {erroTroco && <p className="text-[10px] mt-1.5 px-1" style={{ color: '#dc2626' }}>{erroTroco}</p>}
               {moeda === 'UYU' && <p className="text-[10px] text-gray-400 mt-1.5">O valor do troco é em pesos uruguaios. O pedido é registrado em reais.</p>}
-              {f.changeFor && parseFloat(f.changeFor.replace(',', '.')) > 0 && (
+              {(lerNumero(f.changeFor) || 0) > 0 && (
                 <div className="flex items-center gap-2 mt-2.5 p-2.5 rounded-lg" style={{ background: change >= 0 ? '#f0fdf4' : '#fef2f2', border: `1px solid ${change >= 0 ? '#dcfce7' : '#fecaca'}` }}>
                   <span className="text-sm">{change >= 0 ? <Check size={14} className="text-green-600" /> : <X size={14} className="text-red-600" />}</span>
                   <p className="text-xs font-semibold" style={{ color: change >= 0 ? '#16a34a' : '#dc2626' }}>

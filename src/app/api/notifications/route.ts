@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
@@ -33,7 +34,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const b = await req.json();
+    const b = await lerCorpo(req);
     if (b.action === 'read') {
       await prisma.notification.updateMany({ where: { id: { in: b.ids || [] } }, data: { read: true } });
       return NextResponse.json({ ok: true });

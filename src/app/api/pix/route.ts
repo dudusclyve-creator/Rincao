@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { randomBytes } from 'crypto';
@@ -28,7 +29,7 @@ const lastCheck = new Map<string, number>();
 
 export async function POST(req: Request) {
   let b: any = {};
-  try { b = await req.json(); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
+  try { b = await lerCorpo(req); } catch { return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 }); }
   const orderId = String(b?.orderId || '');
   if (!orderId) return NextResponse.json({ error: 'Pedido nao informado' }, { status: 400 });
 
@@ -141,7 +142,7 @@ export async function GET(req: Request) {
 
 export async function PATCH(req: Request) {
   let b: any = {};
-  try { b = await req.json(); } catch {}
+  try { b = await lerCorpo(req); } catch {}
   const orderId = String(b?.orderId || '');
   if (!orderId) return NextResponse.json({ error: 'Pedido nao informado' }, { status: 400 });
   const order = await prisma.order.findUnique({ where: { id: orderId } }).catch(() => null);

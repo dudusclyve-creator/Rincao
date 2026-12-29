@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lerCorpo } from '@/lib/entrada';
 import { prisma } from '@/lib/db';
 import { parseAddress, type AddressZone } from '@/lib/address';
 
@@ -209,7 +210,7 @@ export async function GET(req: Request) {
 // daí essas entregas saem do "turno atual" (o painel zera), mas continuam no
 // histórico do dia e no recibo do entregador.
 export async function POST(req: Request) {
-  const b = await req.json().catch(() => ({}));
+  const b = await lerCorpo(req).catch(() => ({}));
   const driverId = String(b.driverId || '');
   if (!driverId) return NextResponse.json({ error: 'Entregador não informado' }, { status: 400 });
 
