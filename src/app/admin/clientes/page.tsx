@@ -254,6 +254,9 @@ export default function Clientes() {
                     )}
                     {getFullAddress(c) && <span className="text-[10px] text-gray-600 flex items-center gap-1 truncate"><MapPin size={9} />{getFullAddress(c)}</span>}
                   </div>
+                  {Array.isArray(c.aliases) && c.aliases.length > 0 && (
+                    <p className="text-[10px] text-gray-500 truncate mt-0.5" title={c.aliases.join(', ')}>Também usado em pedidos: {c.aliases.join(', ')}</p>
+                  )}
                 </div>
                 <div className="text-right shrink-0">
                   <p className="text-sm font-black text-white">{BRL(c.totalSpent)}</p>

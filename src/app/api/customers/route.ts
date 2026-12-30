@@ -95,6 +95,7 @@ export async function GET(req: Request) {
           OR: [
             { name: { contains: q, mode: 'insensitive' } },
             { phone: { contains: q } },
+            { orders: { some: { customerName: { contains: q, mode: 'insensitive' } } } },
             ...(qDigits.length >= 4 ? [{ phone: { contains: qDigits } }, { cpf: { contains: qDigits } }] : []),
           ],
         }
@@ -118,8 +119,20 @@ export async function GET(req: Request) {
     else if (orderCount >= 5 || totalSpent >= 200) autoTier = 'regular';
     else if (orderCount >= 2) autoTier = 'recorrente';
     const tier = c.tier || autoTier;
+    // nomes antigos usados nos pedidos deste cliente (apelidos, cônjuge, variações)
+    const nomeNorm = normalizarNome(c.name);
+    const aliasesVistos = new Set<string>([nomeNorm]);
+    const aliases: string[] = [];
+    for (const o of c.orders) {
+      const nome = String(o.customerName || '').trim().replace(/\s+/g, ' ');
+      const chave = normalizarNome(nome);
+      if (!chave || chave.length < 2 || aliasesVistos.has(chave) || NOME_LIXE.test(nome) || !/[a-zà-ÿ]/i.test(nome) || /^[+\d\s()-]+$/.test(nome)) continue;
+      aliasesVistos.add(chave);
+      aliases.push(nome);
+      if (aliases.length >= 8) break;
+    }
     return {
-      id: c.id, name: c.name, phone: c.phone, cpf: c.cpf || '', street: c.street, number: c.number, district: c.district, complement: c.complement,
+      id: c.id, name: c.name, phone: c.phone, cpf: c.cpf || '', street: c.street, number: c.number, district: c.district, complement: c.complement, aliases,
       lastAddress: validOrders.find((o) => o.type === 'entrega' && String(o.addressText || '').trim() && !/^(retirada|consumo|balc)/i.test(String(o.addressText).trim()))?.addressText || '',
       createdAt: c.createdAt, orderCount, totalSpent, lastOrder: c.orders[0]?.createdAt || null,
       ticketMedio: orderCount ? totalSpent / orderCount : 0,
