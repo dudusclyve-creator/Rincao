@@ -11,7 +11,16 @@ export async function GET() {
     prisma.restaurant.findUnique({ where: { id: 'single' } }),
     prisma.category.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
     prisma.product.findMany({
-      include: { category: true, groups: { include: { group: { include: { addons: true } } } } },
+      // adicional oculto no painel ("não tem hoje") não aparece no cardápio,
+      // no PDV nem nas mesas
+      include: {
+        category: true,
+        groups: {
+          include: {
+            group: { include: { addons: { where: { active: true }, orderBy: { order: 'asc' } } } },
+          },
+        },
+      },
       orderBy: [{ order: 'asc' }],
     }),
     prisma.promotion.findMany({
@@ -49,7 +58,10 @@ export async function GET() {
       promoPrice = promo.kind === 'percent' ? p.price * (1 - promo.value / 100) : p.price - promo.value;
       promoPrice = Math.max(0, promoPrice);
     }
-    return { ...p, promoPrice, promoTitle: promo?.title, sold: soldByProduct[p.id] || 0 };
+    // grupo sem nenhum adicional disponível não aparece (senão um grupo
+    // obrigatório travaria o pedido sem nada para escolher)
+    const groups = (p.groups || []).filter((pg: any) => (pg.group?.addons?.length || 0) > 0);
+    return { ...p, groups, promoPrice, promoTitle: promo?.title, sold: soldByProduct[p.id] || 0 };
   });
 
   // so o booleano: o cardapio precisa saber se o PIX automatico esta ligado

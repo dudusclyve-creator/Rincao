@@ -410,10 +410,17 @@ async function handlePost(req: Request) {
       paymentEdit = rawPay;
     }
 
+    const cleanAddons = (list: any) => (Array.isArray(list) ? list : [])
+      .map((a: any) => ({
+        name: String(a?.name || '').trim(),
+        price: Math.max(0, Number(a?.price || 0) || 0),
+        qty: Math.max(1, Math.min(99, Math.floor(Number(a?.qty || 1) || 1))),
+      }))
+      .filter((a: any) => a.name);
     const newItems = (b.items || []).map((it: any) => ({
       productId: it.productId || '', name: String(it.name || ''),
       qty: Math.max(1, Number(it.qty || 1)), unitPrice: Number(it.unitPrice || 0),
-      addonsJson: JSON.stringify(it.addons || []), note: it.note || '',
+      addonsJson: JSON.stringify(cleanAddons(it.addons)), note: it.note || '',
     }));
     if (newItems.length === 0) return NextResponse.json({ error: 'O pedido precisa ter pelo menos 1 item' }, { status: 400 });
 

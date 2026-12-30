@@ -5,6 +5,7 @@ import { printDanfe, compartilharDanfeImagem } from '@/lib/nfe-print';
 import { moedaDaNota, formatarPesoUruguaio, notaComMoeda } from '@/lib/moeda-nota';
 import { cambioValido, type Moeda } from '@/lib/moeda';
 import { parsePayments } from '@/lib/payments';
+import { addonMax, stepAddon } from '@/lib/addons';
 import { BandeiraBrasil, BandeiraUruguai } from '@/components/MoedaSelector';
 import { ItemCard } from '@/components/ItemCard';
 import { Printer, Copy, X, ChevronDown, ChevronUp, Clock, MapPin, Truck, RotateCcw, Smartphone, Banknote, CreditCard, FileText, Pencil, Plus, Trash2, MessageCircle, QrCode, CheckCircle2, Bell, ChefHat, Bike, AlertTriangle, ClipboardList, XCircle, ReceiptText, Save, Check, Beer, HandCoins, Send, Undo2 } from 'lucide-react';
@@ -1126,6 +1127,38 @@ export default function Pedidos() {
     }
   };
 
+  // Adicionais de um item no "Editar pedido": usa os grupos do produto (do
+  // cardápio) para somar/tirar unidades respeitando o máximo do grupo.
+  const groupsForProduct = (productId: string): any[] => {
+    const p = (products as any[]).find((x: any) => x.id === productId);
+    return (p?.groups || []).map((pg: any) => pg?.group).filter((g: any) => g && Array.isArray(g.addons));
+  };
+  const addAddonToItem = (idx: number, addon: any, group?: any) => {
+    setEditItems((arr: any[]) => {
+      const it = arr[idx];
+      if (!it) return arr;
+      const groups = groupsForProduct(it.productId);
+      const g = group || groups.find((x: any) => (x.addons || []).some((a: any) => a.name === addon.name)) || null;
+      const lim = g || { maxSel: 99, name: 'Adicionais' };
+      const r = stepAddon(it.addons || [], lim, { name: addon.name, price: Number(addon.price || 0), qty: 1 }, 1);
+      if (r.blocked) {
+        setTimeout(() => showToast(`Máximo de ${addonMax(lim)} em "${lim.name}"`, 'warning'), 0);
+        return arr;
+      }
+      return arr.map((x, i) => (i === idx ? { ...x, addons: r.next } : x));
+    });
+  };
+  const decAddonFromItem = (idx: number, name: string) => {
+    setEditItems((arr: any[]) => {
+      const it = arr[idx];
+      if (!it) return arr;
+      const groups = groupsForProduct(it.productId);
+      const g = groups.find((x: any) => (x.addons || []).some((a: any) => a.name === name)) || { maxSel: 99, name: 'Adicionais' };
+      const r = stepAddon(it.addons || [], g, { name, price: 0, qty: 1 }, -1);
+      return arr.map((x, i) => (i === idx ? { ...x, addons: r.next } : x));
+    });
+  };
+
   const dup = async (o: any) => {
     await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       customerName: o.customerName, customerPhone: o.customerPhone, addressText: o.addressText, type: o.type, payment: o.payment,
@@ -1380,23 +1413,94 @@ export default function Pedidos() {
                 <div>
                   <label className="block text-[10px] uppercase tracking-widest font-bold mb-2" style={{ color: '#8a7a6a' }}>Itens ({editItems.length})</label>
                   <div className="space-y-2">
-                    {editItems.map((it: any, idx: number) => (
-                      <ItemCard key={it.id || `new-${idx}`} qty={it.qty} name={it.name} unitPrice={it.unitPrice} addons={it.addons || []}>
-                        <div className="flex items-center gap-1 rounded-xl shrink-0" style={{ background: 'rgba(255,255,255,0.06)', padding: 2 }}>
-                          <button onClick={() => setItem(idx, { qty: Math.max(1, it.qty - 1) })} className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm transition-all hover:brightness-125" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>−</button>
-                          <span className="w-8 text-center text-sm font-black text-white">{it.qty}</span>
-                          <button onClick={() => setItem(idx, { qty: it.qty + 1 })} className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm transition-all hover:brightness-125" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>+</button>
-                        </div>
-                        <span className="text-xs text-gray-400">{BRL(it.unitPrice)} un.</span>
-                        <button onClick={() => setEditItems((arr: any[]) => arr.filter((_, i) => i !== idx))} title="Remover item" className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>
-                          <Trash2 size={13} />
-                        </button>
-                        <input
-                          value={it.note} onChange={(e) => setItem(idx, { note: e.target.value })} placeholder="obs deste item (ex.: sem cebola)"
-                          className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none" style={{ ...inputStyle, color: '#f0e8e0' }}
-                        />
-                      </ItemCard>
-                    ))}
+                    {editItems.map((it: any, idx: number) => {
+                      const itemAddons = it.addons || [];
+                      const itemGroups = groupsForProduct(it.productId);
+                      // só adicionais disponíveis no cardápio podem ser acrescentados;
+                      // os já lançados no pedido continuam editáveis/removíveis
+                      const activeGroups = itemGroups
+                        .map((g: any) => ({ ...g, addons: (g.addons || []).filter((a: any) => a.active !== false) }))
+                        .filter((g: any) => g.addons.length > 0);
+                      const itemTotal = it.qty * (Number(it.unitPrice || 0) + itemAddons.reduce((s: number, a: any) => s + Number(a.price || 0) * Math.max(1, Number(a.qty || 1)), 0));
+                      return (
+                        <ItemCard key={it.id || `new-${idx}`} qty={it.qty} name={it.name} unitPrice={it.unitPrice} addons={[]} total={itemTotal}>
+                          <div className="flex items-center gap-1 rounded-xl shrink-0" style={{ background: 'rgba(255,255,255,0.06)', padding: 2 }}>
+                            <button onClick={() => setItem(idx, { qty: Math.max(1, it.qty - 1) })} className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm transition-all hover:brightness-125" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>−</button>
+                            <span className="w-8 text-center text-sm font-black text-white">{it.qty}</span>
+                            <button onClick={() => setItem(idx, { qty: it.qty + 1 })} className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm transition-all hover:brightness-125" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>+</button>
+                          </div>
+                          <span className="text-xs text-gray-400">{BRL(it.unitPrice)} un.</span>
+                          <button onClick={() => setEditItems((arr: any[]) => arr.filter((_, i) => i !== idx))} title="Remover item" className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:scale-110" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>
+                            <Trash2 size={13} />
+                          </button>
+                          <div className="w-full rounded-lg p-2 space-y-1.5" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[9px] uppercase tracking-widest font-bold" style={{ color: '#8a7a6a' }}>Adicionais do item</span>
+                              {activeGroups.length > 0 && (
+                                <select
+                                  value=""
+                                  title="Adicionar adicional do cardápio a este item"
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (!val) return;
+                                    const [gid, aid] = val.split('|');
+                                    const g = activeGroups.find((x: any) => x.id === gid);
+                                    const a = g?.addons.find((x: any) => x.id === aid);
+                                    if (a) addAddonToItem(idx, a, g);
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[10px] font-bold outline-none max-w-[200px]"
+                                  style={inputStyle}
+                                >
+                                  <option value="">+ Adicionar adicional…</option>
+                                  {activeGroups.map((g: any) => (
+                                    <optgroup key={g.id} label={`${g.name} (máx ${addonMax(g)})`}>
+                                      {g.addons.map((a: any) => (
+                                        <option key={a.id} value={`${g.id}|${a.id}`}>
+                                          {a.name}{Number(a.price) > 0 ? ` + ${BRL(Number(a.price))}` : ' (grátis)'}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                            {itemAddons.length === 0 ? (
+                              <p className="text-[10px]" style={{ color: '#6b7280' }}>
+                                {activeGroups.length > 0 ? 'Nenhum adicional neste item.' : 'Produto sem adicionais disponíveis.'}
+                              </p>
+                            ) : (
+                              <div className="space-y-1">
+                                {itemAddons.map((a: any, ai: number) => {
+                                  const aqty = Math.max(1, Number(a.qty || 1));
+                                  const aprice = Number(a.price || 0);
+                                  return (
+                                    <div key={`${a.name}-${ai}`} className="flex items-center gap-1.5 text-[11px]">
+                                      <div className="flex items-center gap-0.5 rounded-lg shrink-0" style={{ background: 'rgba(255,255,255,0.06)', padding: 1 }}>
+                                        <button type="button" onClick={() => decAddonFromItem(idx, a.name)} title="Tirar uma unidade"
+                                          className="w-5 h-5 rounded flex items-center justify-center font-black text-[11px] leading-none" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>−</button>
+                                        <span className="w-5 text-center font-black text-white tabular-nums">{aqty}</span>
+                                        <button type="button" onClick={() => addAddonToItem(idx, a)} title="Adicionar mais uma unidade"
+                                          className="w-5 h-5 rounded flex items-center justify-center font-black text-[11px] leading-none" style={{ background: 'rgba(34,197,94,0.15)', color: '#4ade80' }}>+</button>
+                                      </div>
+                                      <span className="flex-1 min-w-0 truncate text-gray-200">{a.name}</span>
+                                      <span className="font-bold tabular-nums shrink-0" style={{ color: aprice ? '#d4a574' : '#6b7280' }}>{aprice ? BRL(aprice * aqty) : 'grátis'}</span>
+                                      <button type="button" onClick={() => setItem(idx, { addons: itemAddons.filter((_: any, k: number) => k !== ai) })} title="Remover adicional"
+                                        className="w-5 h-5 rounded flex items-center justify-center shrink-0" style={{ background: 'rgba(239,68,68,0.15)', color: '#f87171' }}>
+                                        <X size={10} />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                          <input
+                            value={it.note} onChange={(e) => setItem(idx, { note: e.target.value })} placeholder="obs deste item (ex.: sem cebola)"
+                            className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none" style={{ ...inputStyle, color: '#f0e8e0' }}
+                          />
+                        </ItemCard>
+                      );
+                    })}
                   </div>
 
                   {/* adicionar item */}

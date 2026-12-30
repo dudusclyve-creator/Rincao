@@ -282,6 +282,18 @@ export default function CardapioAdmin() {
     load();
   };
   const deleteAddon = async (id: string) => { await fetch(`/api/addon-groups?addonId=${id}`, { method: 'DELETE' }); load(); };
+  // Oculta/mostra o adicional no cardápio (ex.: acabou o estoque hoje) sem
+  // apagar o cadastro nem os pedidos antigos.
+  const toggleAddonActive = async (ad: any) => {
+    const next = !(ad.active !== false);
+    const r = await fetch('/api/addon-groups', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addonId: ad.id, active: next }),
+    }).catch(() => null);
+    if (!r || !r.ok) { showToast('Não foi possível atualizar o adicional', 'error'); return; }
+    showToast(next ? `"${ad.name}" visível no cardápio` : `"${ad.name}" oculto no cardápio`, next ? 'success' : 'warning');
+    load();
+  };
   const saveGroupEdit = async (id: string) => {
     await fetch('/api/addon-groups', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name: groupEditForm.name, minSel: groupEditForm.minSel, maxSel: groupEditForm.maxSel, required: groupEditForm.required }) });
     setEditingGroup(null); load();
@@ -675,15 +687,21 @@ export default function CardapioAdmin() {
                     <div className="ml-5 mt-0 mb-1 rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
                       {gr.addons.map((ad: any) => {
                         const isAddonEditing = editingAddon === ad.id;
+                        const addonHidden = ad.active === false;
                         return (
                           <div key={ad.id}>
-                            <div className="flex items-center gap-2 py-1.5 px-1 rounded-md">
-                              <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: '#3b82f6' }} />
-                              <span className="flex-1 text-sm text-gray-300">{ad.name}</span>
-                              <span className="text-xs font-bold" style={{ color: '#d4a574' }}>{BRL(ad.price)}</span>
+                            <div className={`flex items-center gap-2 py-1.5 px-1 rounded-md ${addonHidden ? 'opacity-70' : ''}`}>
+                              <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: addonHidden ? '#6b7280' : '#3b82f6' }} />
+                              <span className={`flex-1 text-sm truncate ${addonHidden ? 'text-gray-500 line-through' : 'text-gray-300'}`}>{ad.name}</span>
+                              {addonHidden && <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0" style={{ background: 'rgba(107,114,128,0.18)', color: '#9ca3af' }}>oculto</span>}
+                              <span className="text-xs font-bold shrink-0" style={{ color: addonHidden ? '#6b7280' : '#d4a574' }}>{BRL(ad.price)}</span>
+                              <button onClick={() => toggleAddonActive(ad)} title={addonHidden ? 'Mostrar no cardápio' : 'Ocultar do cardápio (acabou hoje)'}
+                                className={`p-1 rounded-lg ${addonHidden ? 'text-amber-400 hover:text-amber-300' : 'text-gray-500 hover:text-amber-400'}`}>
+                                {addonHidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                              </button>
                               <button onClick={() => { setEditingAddon(isAddonEditing ? null : ad.id); setAddonEditForm({ name: ad.name, price: ad.price }); }}
-                                className="p-1 rounded-lg text-gray-600 hover:text-blue-400"><Pencil size={11} /></button>
-                              <button onClick={() => deleteAddon(ad.id)} className="p-1 rounded-lg text-gray-600 hover:text-red-400"><Trash2 size={11} /></button>
+                                className="p-1 rounded-lg text-gray-600 hover:text-blue-400" title="Editar"><Pencil size={11} /></button>
+                              <button onClick={() => deleteAddon(ad.id)} className="p-1 rounded-lg text-gray-600 hover:text-red-400" title="Excluir"><Trash2 size={11} /></button>
                             </div>
                             {isAddonEditing && (
                               <div className="flex flex-wrap items-center gap-2 py-2 px-2 ml-3 rounded-lg mb-1" style={{ background: 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.15)' }}>
