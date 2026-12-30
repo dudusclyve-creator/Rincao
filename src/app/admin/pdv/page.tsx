@@ -493,10 +493,20 @@ export default function PDV() {
     localStorage.setItem(PDV_STORAGE_KEY, JSON.stringify(state));
   }, [cart, type, payment, moeda, client, clientPhone, clientCpf, orderNote, selectedTable, deliveryCity, deliveryBairro, deliveryStreet, deliveryNum, deliveryComp, feeOverride]);
 
+  // autocomplete de clientes: lista leve com TODOS os cadastrados + nomes de
+  // pedidos antigos (antes vinham só os 200 mais recentes por cadastro e
+  // clientes antigos sumiam da sugestão)
+  const loadCustomers = useCallback(() => {
+    fetch('/api/customers?lite=1', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setCustomers(Array.isArray(d) ? d : d.customers || []))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetch('/api/menu').then((r) => r.json()).then(setMenu);
     fetch('/api/tables').then((r) => r.json()).then(setTables);
-    fetch('/api/customers').then((r) => r.json()).then((d) => setCustomers(Array.isArray(d) ? d : d.customers || [])).catch(() => setCustomers([]));
+    loadCustomers();
     fetch('/api/settings').then((r) => r.json()).then((s) => {
       if (!s || s.error) return;
       setCardFees({
@@ -1341,11 +1351,26 @@ export default function PDV() {
                 {/* Client + Note */}
                 <div className="px-4 pt-4 space-y-2">
                   <div className="relative">
-                    <input value={client} onChange={(e) => { setClient(e.target.value); setShowSuggestions(true); }} onFocus={() => setShowSuggestions(true)} onBlur={() => setTimeout(() => setShowSuggestions(false), 200)} placeholder="Cliente (opcional)"
+                    <input value={client} onChange={(e) => { setClient(e.target.value); setShowSuggestions(true); }} onFocus={() => { setShowSuggestions(true); loadCustomers(); }} onBlur={() => setTimeout(() => setShowSuggestions(false), 200)} placeholder="Cliente (opcional)"
                       className="w-full px-3 py-3.5 rounded-xl text-base outline-none transition-all duration-200 hover:border-white/20 focus:border-rose-500/50" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
                     {showSuggestions && (() => {
-                      const q = client.trim().toLowerCase();
-                      const filtered = customers.filter((c: any) => !q || c.name?.toLowerCase().includes(q) || c.phone?.includes(q)).slice(0, 15);
+                      const q = client.trim();
+                      const qn = norm(q);
+                      const qd = q.replace(/\D/g, '');
+                      // ignora acento/maiúscula e ordena: quem começa com o que foi
+                      // digitado primeiro, depois por último pedido
+                      const filtered = customers
+                        .map((c: any) => ({ c, n: norm(c.name), p: String(c.phone || '').replace(/\D/g, '') }))
+                        .filter(({ n, p }: any) => !qn || n.includes(qn) || (qd.length >= 3 && p.includes(qd)))
+                        .sort((a: any, b: any) => {
+                          if (!qn) return (b.c.lastOrder || 0) - (a.c.lastOrder || 0);
+                          const rank = (x: any) => (x.n.startsWith(qn) ? 0 : x.n.split(/\s+/).some((w: string) => w.startsWith(qn)) ? 1 : 2);
+                          const ra = rank(a); const rb = rank(b);
+                          if (ra !== rb) return ra - rb;
+                          return (b.c.lastOrder || 0) - (a.c.lastOrder || 0);
+                        })
+                        .slice(0, 15)
+                        .map(({ c }: any) => c);
                       if (filtered.length === 0) return null;
                       return (
                         <div className="absolute left-0 right-0 bottom-full mb-1 z-50 rounded-xl overflow-hidden shadow-2xl overflow-y-auto" style={{ background: '#1e1828', border: '1px solid rgba(255,255,255,0.12)', maxHeight: '280px' }}>

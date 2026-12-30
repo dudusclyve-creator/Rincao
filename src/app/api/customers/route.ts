@@ -4,15 +4,80 @@ import { lerCorpo } from '@/lib/entrada';
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
 
+const somenteDigitos = (s: any) => String(s ?? '').replace(/\D/g, '');
+const normalizarNome = (s: any) =>
+  String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+const ENDERECO_LIXE = /^(retirada|consumo|balcao|balcão|pdv|local|mesa\b)/i;
+const NOME_LIXE = /^(pdv|cliente|consumo.*|retirada|local|balcao|balcão|mesa\b.*|teste?)$/i;
+
+// Lista leve usada pelo autocomplete do PDV: todos os clientes cadastrados
+// (sem o limite de 200 do CRM, que escondia clientes antigos) + os nomes
+// digitados em pedidos antigos sem telefone/CPF, que nunca viraram cadastro.
+async function sugestoesPdv() {
+  // consultas em fila (uma conexão por vez): o banco compartilhado limita o
+  // número de sessões simultâneas
+  const customers = await prisma.customer.findMany({
+    select: {
+      id: true, name: true, phone: true, cpf: true, street: true, number: true, complement: true, district: true,
+      orders: { where: { type: 'entrega' }, select: { addressText: true }, orderBy: { createdAt: 'desc' }, take: 5 },
+    },
+  });
+  const ultimosPorCliente = await prisma.order.groupBy({ by: ['customerId'], where: { customerId: { not: null } }, _max: { createdAt: true } });
+  const pedidosAvulsos = await prisma.order.findMany({
+    where: { customerId: null, customerName: { not: '' } },
+    select: { customerName: true, customerPhone: true, addressText: true, type: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+    take: 5000,
+  });
+  const ultimo = new Map<string, number>();
+  for (const g of ultimosPorCliente) {
+    if (g.customerId) ultimo.set(g.customerId, new Date(g._max.createdAt || 0).getTime());
+  }
+  const sugestoes: any[] = customers.map((c) => {
+    const endereco = (c.orders || []).map((o) => String(o.addressText || '').trim()).find((t) => t && !ENDERECO_LIXE.test(t)) || '';
+    return {
+      id: c.id, name: c.name, phone: c.phone, cpf: c.cpf || '',
+      street: c.street, number: c.number, complement: c.complement, district: c.district,
+      lastAddress: endereco, lastOrder: ultimo.get(c.id) || 0,
+    };
+  });
+  const nomesCadastrados = new Set(customers.map((c) => normalizarNome(c.name)));
+  const vistos = new Set<string>();
+  for (const o of pedidosAvulsos) {
+    const nome = String(o.customerName || '').trim().replace(/\s+/g, ' ');
+    const chave = normalizarNome(nome);
+    if (!chave || chave.length < 2 || NOME_LIXE.test(nome) || !/[a-zà-ÿ]/i.test(nome)) continue;
+    if (nomesCadastrados.has(chave) || vistos.has(chave)) continue;
+    vistos.add(chave);
+    const endereco = o.type === 'entrega' ? String(o.addressText || '').trim() : '';
+    sugestoes.push({
+      id: `pedido:${chave}`, name: nome, phone: String(o.customerPhone || ''), cpf: '',
+      street: '', number: '', complement: '', district: '',
+      lastAddress: endereco && !ENDERECO_LIXE.test(endereco) ? endereco : '',
+      lastOrder: new Date(o.createdAt).getTime(),
+    });
+  }
+  sugestoes.sort((a, b) => (b.lastOrder || 0) - (a.lastOrder || 0));
+  return NextResponse.json({ customers: sugestoes });
+}
+
 export async function GET(req: Request) {
-  const q = new URL(req.url).searchParams.get('q') || '';
+  const sp = new URL(req.url).searchParams;
+  if (sp.get('lite') === '1') return sugestoesPdv();
+  const q = sp.get('q') || '';
   const qDigits = q.replace(/\D/g, '');
   const customers = await prisma.customer.findMany({
     where: q
-      ? { OR: [{ name: { contains: q } }, { phone: { contains: q } }, ...(qDigits ? [{ cpf: { contains: qDigits } }] : [])] }
+      ? {
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { phone: { contains: q } },
+            ...(qDigits.length >= 4 ? [{ phone: { contains: qDigits } }, { cpf: { contains: qDigits } }] : []),
+          ],
+        }
       : {},
     include: { orders: { orderBy: { createdAt: 'desc' }, include: { items: true } } },
-    orderBy: { createdAt: 'desc' }, take: 200,
+    orderBy: { createdAt: 'desc' }, take: 2000,
   });
   const enriched = customers.map((c) => {
     const validOrders = c.orders.filter((o) => o.status !== 'cancelado' && o.status !== 'aguardando_pagamento');
