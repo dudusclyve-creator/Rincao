@@ -9,6 +9,7 @@ import { getPixConfig, sweepExpiredPix } from '@/lib/pix';
 import { parsePayments } from '@/lib/payments';
 import { adjustStockForSale } from '@/lib/costs';
 import { trackUrl } from '@/lib/track';
+import { phoneKey } from '@/lib/phone';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-trocar');
 
@@ -447,7 +448,7 @@ async function handlePost(req: Request) {
     // cliente (relinka quando o telefone muda)
     let customerId = order.customerId ?? null;
     if (b.customerPhone !== undefined) {
-      const phone = String(b.customerPhone || '').replace(/\D/g, '');
+      const phone = phoneKey(b.customerPhone);
       if (phone) {
         let cust = await prisma.customer.findUnique({ where: { phone } }).catch(() => null);
         if (!cust) {
@@ -468,13 +469,13 @@ async function handlePost(req: Request) {
       } else {
         let cust = customerId ? await prisma.customer.findUnique({ where: { id: customerId } }) : null;
         if (!cust) {
-          const phone = String(b.customerPhone || '').replace(/\D/g, '');
+          const phone = phoneKey(b.customerPhone);
           if (phone) cust = await prisma.customer.findUnique({ where: { phone } }).catch(() => null);
         }
         if (cust) {
           if ((cust.cpf || '') !== cpf) await prisma.customer.update({ where: { id: cust.id }, data: { cpf } });
         } else if (cpf) {
-          const key = String(b.customerPhone || '').replace(/\D/g, '') || cpf;
+          const key = phoneKey(b.customerPhone) || cpf;
           const created = await prisma.customer.create({ data: { name: b.customerName || order.customerName || 'Cliente', phone: key, cpf } }).catch(() => null);
           if (created) customerId = created.id;
         }
@@ -546,8 +547,8 @@ async function handlePost(req: Request) {
     } catch {}
   }
   if (!isTestOrder) {
-  if (b.customerPhone) {
-    const phone = String(b.customerPhone).replace(/\D/g, '');
+  const phone = phoneKey(b.customerPhone);
+  if (phone) {
     const cpf = String(b.customerCpf || '').replace(/\D/g, '');
     const cpfOk = cpf.length === 11 || cpf.length === 14;
     let cust = await prisma.customer.findUnique({ where: { phone } }).catch(() => null);

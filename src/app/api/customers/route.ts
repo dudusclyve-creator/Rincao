@@ -3,6 +3,7 @@ import { lerCorpo } from '@/lib/entrada';
 
 export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/db';
+import { phoneKey } from '@/lib/phone';
 
 const somenteDigitos = (s: any) => String(s ?? '').replace(/\D/g, '');
 const normalizarNome = (s: any) =>
@@ -29,19 +30,41 @@ async function sugestoesPdv() {
     orderBy: { createdAt: 'desc' },
     take: 5000,
   });
+  // nomes antigos usados nos pedidos de cada cliente (ex.: apelido, nome do
+  // cônjuge ou variação de grafia): continuam encontráveis na busca do PDV
+  // mesmo depois de cadastros repetidos terem sido unificados pelo telefone.
+  const nomesDosPedidos = await prisma.order.findMany({
+    where: { customerId: { not: null }, customerName: { not: '' } },
+    select: { customerId: true, customerName: true },
+    orderBy: { createdAt: 'desc' },
+    take: 5000,
+  });
+  const aliasesPorCliente = new Map<string, string[]>();
+  for (const o of nomesDosPedidos) {
+    const nome = String(o.customerName || '').trim().replace(/\s+/g, ' ');
+    const chave = normalizarNome(nome);
+    if (!o.customerId || !chave || chave.length < 2 || NOME_LIXE.test(nome) || !/[a-zà-ÿ]/i.test(nome) || /^[+\d\s()-]+$/.test(nome)) continue;
+    const arr = aliasesPorCliente.get(o.customerId) || [];
+    if (!arr.some((a) => normalizarNome(a) === chave)) arr.push(nome);
+    aliasesPorCliente.set(o.customerId, arr);
+  }
   const ultimo = new Map<string, number>();
   for (const g of ultimosPorCliente) {
     if (g.customerId) ultimo.set(g.customerId, new Date(g._max.createdAt || 0).getTime());
   }
   const sugestoes: any[] = customers.map((c) => {
     const endereco = (c.orders || []).map((o) => String(o.addressText || '').trim()).find((t) => t && !ENDERECO_LIXE.test(t)) || '';
+    const nomeNorm = normalizarNome(c.name);
+    const aliases = (aliasesPorCliente.get(c.id) || []).filter((a) => normalizarNome(a) !== nomeNorm).slice(0, 8);
     return {
       id: c.id, name: c.name, phone: c.phone, cpf: c.cpf || '',
       street: c.street, number: c.number, complement: c.complement, district: c.district,
-      lastAddress: endereco, lastOrder: ultimo.get(c.id) || 0,
+      lastAddress: endereco, lastOrder: ultimo.get(c.id) || 0, aliases,
     };
   });
-  const nomesCadastrados = new Set(customers.map((c) => normalizarNome(c.name)));
+  const nomesCadastrados = new Set<string>();
+  for (const c of customers) nomesCadastrados.add(normalizarNome(c.name));
+  for (const arr of aliasesPorCliente.values()) for (const a of arr) nomesCadastrados.add(normalizarNome(a));
   const vistos = new Set<string>();
   for (const o of pedidosAvulsos) {
     const nome = String(o.customerName || '').trim().replace(/\s+/g, ' ');
@@ -124,7 +147,13 @@ export async function PATCH(req: Request) {
     if (doc.length === 0 || doc.length === 11 || doc.length === 14) data.cpf = doc;
   }
   if (b.name !== undefined) data.name = b.name;
-  if (b.phone !== undefined) data.phone = b.phone;
+  if (b.phone !== undefined) {
+    const phone = phoneKey(b.phone);
+    if (!phone) return NextResponse.json({ error: 'Telefone inválido' }, { status: 400 });
+    data.phone = phone;
+    const outro = await prisma.customer.findUnique({ where: { phone } }).catch(() => null);
+    if (outro && outro.id !== b.id) return NextResponse.json({ error: 'Já existe um cliente cadastrado com este telefone' }, { status: 409 });
+  }
   if (b.street !== undefined) data.street = b.street;
   if (b.number !== undefined) data.number = b.number;
   if (b.complement !== undefined) data.complement = b.complement;

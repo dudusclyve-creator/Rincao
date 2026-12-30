@@ -1360,22 +1360,34 @@ export default function PDV() {
                       // ignora acento/maiúscula e ordena: quem começa com o que foi
                       // digitado primeiro, depois por último pedido
                       const filtered = customers
-                        .map((c: any) => ({ c, n: norm(c.name), p: String(c.phone || '').replace(/\D/g, '') }))
-                        .filter(({ n, p }: any) => !qn || n.includes(qn) || (qd.length >= 3 && p.includes(qd)))
+                        .map((c: any) => ({
+                          c, n: norm(c.name), p: String(c.phone || '').replace(/\D/g, ''),
+                          aliases: Array.isArray(c.aliases) ? c.aliases : [],
+                          na: (Array.isArray(c.aliases) ? c.aliases : []).map((x: string) => norm(x)),
+                        }))
+                        .map((x: any) => {
+                          const matchedAlias = qn ? x.aliases.find((a: string, i: number) => x.na[i].includes(qn) && !x.n.includes(qn)) : null;
+                          return { ...x, matchedAlias };
+                        })
+                        .filter(({ n, p, na }: any) => !qn || n.includes(qn) || na.some((a: string) => a.includes(qn)) || (qd.length >= 3 && p.includes(qd)))
                         .sort((a: any, b: any) => {
                           if (!qn) return (b.c.lastOrder || 0) - (a.c.lastOrder || 0);
-                          const rank = (x: any) => (x.n.startsWith(qn) ? 0 : x.n.split(/\s+/).some((w: string) => w.startsWith(qn)) ? 1 : 2);
+                          const rank = (x: any) => {
+                            const all = [x.n, ...x.na];
+                            if (all.some((t: string) => t.startsWith(qn))) return 0;
+                            if (all.some((t: string) => t.split(/\s+/).some((w: string) => w.startsWith(qn)))) return 1;
+                            return 2;
+                          };
                           const ra = rank(a); const rb = rank(b);
                           if (ra !== rb) return ra - rb;
                           return (b.c.lastOrder || 0) - (a.c.lastOrder || 0);
                         })
-                        .slice(0, 15)
-                        .map(({ c }: any) => c);
+                        .slice(0, 15);
                       if (filtered.length === 0) return null;
                       return (
                         <div className="absolute left-0 right-0 bottom-full mb-1 z-50 rounded-xl overflow-hidden shadow-2xl overflow-y-auto" style={{ background: '#1e1828', border: '1px solid rgba(255,255,255,0.12)', maxHeight: '280px' }}>
                           {q === '' && <div className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wider font-bold text-gray-500">Clientes salvos ({filtered.length})</div>}
-                          {filtered.map((c: any) => (
+                          {filtered.map(({ c, matchedAlias }: any) => (
                             <button key={c.id} onMouseDown={() => {
                               setClient(c.name);
                               setClientPhone(maskPhone(c.phone || ''));
@@ -1419,6 +1431,7 @@ export default function PDV() {
                             }} className="w-full px-3 py-3.5 text-left text-base hover:bg-white/10 transition-all duration-150 flex items-center justify-between gap-3" style={{ color: '#f0e8e0' }}>
                               <span className="min-w-0">
                                 <span className="font-bold block truncate">{c.name}</span>
+                                {matchedAlias && <span className="text-[11px] text-rose-300/70 block truncate">{matchedAlias}</span>}
                                 {(() => { const parts = [c.street, c.number && `nº ${c.number}`, c.district].filter((v: any) => v && !/^\s*(retirada|consumo|balcao|pdv)/i.test(String(v))); const txt = parts.length ? parts.join(', ') : String(c.lastAddress || '').trim(); return txt ? <span className="text-[11px] text-gray-600 block truncate">{txt}</span> : null; })()}
                               </span>
                               <span className="text-sm text-gray-500 shrink-0">{c.phone}</span>
