@@ -9,7 +9,9 @@
 const SENHA = /^(password|senha|currentPassword|newPassword)$/i;
 const EMAIL = /^e-?mail$/i;
 const CPF = /cpf$/i;
-const ENUM = /^(status|role|type|action|tier|kind|method|payment|dir|channel|period)$/i;
+// "action" fica de fora: varias rotas usam acoes com maiusculas no meio
+// (addItem, removeItem, addItems, clearDone...) e nao podem ser minusculadas.
+const ENUM = /^(status|role|type|tier|kind|method|payment|dir|channel|period)$/i;
 const MOEDA = /^(currency|moeda)$/i;
 const BOOLEANAS = /^(available|featured|bestSeller|newArrival|active|required|isOpenManual|manual|hiddenFromMenu|enabled|open|exact|printerAuto|autoAccept|emitRequested|emitNota|test|demoMode)$/i;
 const NUMEROS = /^(price|promoPrice|fee|value|amount|qty|quantity|initial|informed|informedBrl|informedUyu|initialBrl|expected|deliveryFee|minOrder|discount|cardFee|subtotal|total|changeFor|cardFeeCredit|cardFeeDebit|cost|minSel|maxSel|order|sortOrder|prepTimeMin|uyuTotal|uyuPorReal|rate|lat|lng|weight|stock|minStock|count|paid|unitPrice|score|portions|grams)$/i;
