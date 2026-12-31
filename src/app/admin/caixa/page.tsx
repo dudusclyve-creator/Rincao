@@ -486,6 +486,20 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
   const gavetaReais = Math.round((dinheiro.reais + tableCash) * 100) / 100;
   // Gaveta PIX: vendas PIX − sangrias PIX − trocos PIX − taxas MP (+ mesas pagas em PIX)
   const pixEsperado = pixGavetaDe(byMethod, totals.taxas, tablePix);
+  // Cartões (débito/crédito) e outras formas entram junto das gavetas para o
+  // total geral fechar; mesas pagas no cartão entram na forma escolhida.
+  const cartoesResumo: { label: string; value: number; color: string }[] = [];
+  for (const p of PAYMENT_METHODS) {
+    if (p.id !== 'debito' && p.id !== 'credito') continue;
+    const extra = tablePayment === p.id ? openTables.total : 0;
+    const v = Math.round(((byMethod[p.id] || 0) + extra) * 100) / 100;
+    if (Math.abs(v) >= 0.005) cartoesResumo.push({ label: p.label, value: v, color: p.color });
+  }
+  for (const [k, v] of extraMethods(byMethod)) {
+    if (!v) continue;
+    if (tablePayment === k) cartoesResumo.push({ label: k, value: Math.round((v + openTables.total) * 100) / 100, color: '#9ca3af' });
+    else cartoesResumo.push({ label: k, value: v, color: '#9ca3af' });
+  }
   const totalWithTables = totals.total + openTables.total;
   const diff = Math.round((contado - gavetaWithTables) * 100) / 100;
   const diffBrl = Math.round((informed - gavetaReais) * 100) / 100;
@@ -545,8 +559,20 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
                   </div>
                 </div>
               </div>
+              {cartoesResumo.length > 0 && (
+                <div className="pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                  <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">Cartões <span className="normal-case tracking-normal font-bold text-gray-600">(já descontadas sangrias)</span></p>
+                  <div className="space-y-1">
+                    {cartoesResumo.map((c) => (
+                      <div key={c.label} className="flex justify-between text-xs">
+                        <span className="text-gray-300 font-bold">{c.label}</span><span className="font-black" style={{ color: c.color }}>{BRL(c.value)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-between text-xs pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                <span className="text-gray-400">Total geral (todas as formas)</span><span className="text-gray-300 font-bold">{BRL(totalWithTables)}</span>
+                <span className="text-gray-400">Total geral (gavetas + cartões)</span><span className="text-gray-300 font-bold">{BRL(totalWithTables)}</span>
               </div>
               {driverPending > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
             </div>
@@ -1056,6 +1082,8 @@ export default function Caixa() {
   // "Vendas por pagamento": o troco em PIX já abate o PIX e soma na gaveta;
   // sangrias (inclusive pagamento de motoboy) já saem da forma usada.
   const byMethod: Record<string, number> = totals.byMethod;
+  // Gaveta PIX do caixa aberto (mesma regra do fechamento/cupom)
+  const pixGaveta = pixGavetaDe(byMethod, totals.taxas);
   const driverPending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
 
   const payInfo = payMethod
@@ -1426,6 +1454,7 @@ export default function Caixa() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
             <StatCard icon={Wallet} label="Gaveta em reais" value={BRL(dinheiroGaveta.reais)} color="#22c55e" sub="dinheiro físico em R$" />
             <StatCard icon={Coins} label="Gaveta em pesos" value={formatarPesoUruguaio(dinheiroGaveta.pesos)} color="#38bdf8" sub="dinheiro físico em $U" />
+            <StatCard icon={Smartphone} label="Gaveta PIX" value={BRL(pixGaveta)} color={pixGaveta >= 0 ? '#2dd4bf' : '#ef4444'} sub="PIX líquido (vendas − sangrias − trocos − taxas)" />
             <StatCard icon={TrendingUp} label="Vendas" value={BRL(totals.vendas)} color="#3b82f6" />
             <StatCard icon={ArrowDownCircle} label="Suprimentos" value={BRL(totals.entradas)} color="#8b5cf6" sub={`${data.open.movements.filter((m: any) => m.kind === 'suprimento').length} registro(s)`} />
             <StatCard icon={ArrowUpCircle} label="Sangrias" value={BRL(totals.saidas)} color="#ef4444" sub={`${data.open.movements.filter((m: any) => m.kind === 'sangria').length} registro(s)`} />
@@ -1463,7 +1492,7 @@ export default function Caixa() {
                   const count = new Set((methodSales[p.id] || []).map((s: any) => s.orderId || s.time)).size;
                   return (
                     <button key={p.id} type="button" onClick={() => setPayMethod(p.id)}
-                      title={`Ver os pedidos pagos em ${p.label} — ${p.id === 'dinheiro' && dinheiroFormas.pesos > 0 ? `${BRL(dinheiroFormas.reais)} em reais e ${formatarPesoUruguaio(dinheiroFormas.pesos)} em pesos` : `${BRL(val)} no caixa`}${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}`}
+                      title={`Ver os pedidos pagos em ${p.label} — ${p.id === 'dinheiro' && dinheiroFormas.pesos > 0 ? `${BRL(dinheiroFormas.reais)} em reais e ${formatarPesoUruguaio(dinheiroFormas.pesos)} em pesos` : `${BRL(val)} no caixa`}${out > 0.005 ? ` (já descontado ${BRL(out)} em sangrias)` : ''}${fee > 0 ? ` / ${BRL(val + fee)} com taxa` : ''}${p.id === 'pix' && totals.taxas > 0.005 ? ` / taxa MP −${BRL(totals.taxas)} (gaveta PIX ${BRL(pixGaveta)})` : ''}`}
                       className="rounded-xl p-3 text-center pdv-hover transition-all duration-200 hover:brightness-125 active:scale-[0.97]"
                       style={{ background: `${p.color}08`, border: `1px solid ${p.color}20`, cursor: 'pointer' }}>
                       <Icon size={18} className="mx-auto mb-1.5" style={{ color: p.color }} />
@@ -1483,8 +1512,15 @@ export default function Caixa() {
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#d1d5db' }}>
                           com taxa <span className="font-black">{BRL(val + fee)}</span>
                         </p>
+                      ) : p.id === 'pix' && totals.taxas > 0.005 ? (
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#fb923c' }}>
+                          taxa MP −<span className="font-black">{BRL(totals.taxas)}</span>
+                        </p>
                       ) : (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#4b5563' }}>sem taxa</p>
+                      )}
+                      {p.id === 'pix' && totals.taxas > 0.005 && (
+                        <p className="text-[9px] font-bold leading-tight" style={{ color: '#2dd4bf' }}>gaveta {BRL(pixGaveta)}</p>
                       )}
                       {out > 0.005 && (
                         <p className="text-[9px] font-bold leading-tight" style={{ color: '#f87171' }}>−{BRL(out)} em sangrias</p>
@@ -1787,6 +1823,33 @@ export default function Caixa() {
                           <div className="flex justify-between text-xs">
                             <span className="text-gray-300 font-bold">PIX</span><span className={`font-black ${pixEsperadoH >= 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(pixEsperadoH)}</span>
                           </div>
+                        </div>
+                        {(() => {
+                          const cartoesH: { label: string; value: number; color: string }[] = [];
+                          for (const p of PAYMENT_METHODS) {
+                            if (p.id !== 'debito' && p.id !== 'credito') continue;
+                            const v = Number(t.byMethod[p.id]) || 0;
+                            if (Math.abs(v) >= 0.005) cartoesH.push({ label: p.label, value: v, color: p.color });
+                          }
+                          for (const [k, v] of extraMethods(t.byMethod)) {
+                            if (Math.abs(v) >= 0.005) cartoesH.push({ label: k, value: v, color: '#9ca3af' });
+                          }
+                          if (!cartoesH.length) return null;
+                          return (
+                            <div className="mt-2 pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                              <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">Cartões <span className="normal-case tracking-normal font-bold text-gray-600">(já descontadas sangrias)</span></p>
+                              <div className="space-y-1">
+                                {cartoesH.map((c) => (
+                                  <div key={c.label} className="flex justify-between text-xs">
+                                    <span className="text-gray-300 font-bold">{c.label}</span><span className="font-black" style={{ color: c.color }}>{BRL(c.value)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        <div className="flex justify-between text-xs pt-1.5 mt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                          <span className="text-gray-400">Total geral (gavetas + cartões)</span><span className="text-gray-300 font-bold">{BRL(t.total)}</span>
                         </div>
                       </div>
                       <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>

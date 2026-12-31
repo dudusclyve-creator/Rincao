@@ -663,7 +663,7 @@ export function cashReceiptText(o: {
       if (k === 'dinheiro' && o.vendasDinheiroPesos && o.vendasDinheiroPesos > 0) {
         const rate = o.uyuPorReal && o.uyuPorReal > 0 ? o.uyuPorReal : 10;
         const reais = o.vendasDinheiroReais !== undefined ? o.vendasDinheiroReais : Math.max(0, Number(v) - o.vendasDinheiroPesos / rate);
-        rowWrap('  DINHEIRO EM REAIS', BRL(reais)).forEach((l) => out.push(l));
+        if (Math.abs(reais) >= 0.005) rowWrap('  DINHEIRO EM REAIS', BRL(reais)).forEach((l) => out.push(l));
         rowWrap('  DINHEIRO EM PESOS', formatarPesoUruguaio(o.vendasDinheiroPesos)).forEach((l) => out.push(l));
         return;
       }
@@ -678,42 +678,44 @@ export function cashReceiptText(o: {
   const pixEsperado = o.expectedPix !== undefined
     ? Number(o.expectedPix || 0)
     : Math.round(((Number(byMethod['pix']) || 0) - Number(o.taxas || 0)) * 100) / 100;
-  out.push(center('GAVETAS'));
+  const temValor = (v: number) => Math.abs(Number(v) || 0) >= 0.005;
+  // Gaveta zerada não precisa sair na impressão com R$ 0,00 / $U 0,00
+  let gavetaBrl: number;
+  let gavetaUyu: number;
+  const linhasGaveta: [string, string][] = [];
   if (o.expectedBrl !== undefined || o.expectedUyu !== undefined) {
-    rowWrap('  Dinheiro (R$)', BRL(o.expectedBrl ?? 0)).forEach((l) => out.push(l));
-    rowWrap('  Dinheiro ($U)', formatarPesoUruguaio(o.expectedUyu ?? 0)).forEach((l) => out.push(l));
+    gavetaBrl = Number(o.expectedBrl ?? 0);
+    gavetaUyu = Number(o.expectedUyu ?? 0);
   } else {
-    rowWrap('  Dinheiro (R$)', BRL(o.expected)).forEach((l) => out.push(l));
-    if (o.cashPesos && o.cashPesos > 0) {
-      rowWrap('  em reais', BRL(o.cashReais || 0)).forEach((l) => out.push(l));
-      rowWrap('  em pesos', formatarPesoUruguaio(o.cashPesos)).forEach((l) => out.push(l));
-    }
+    gavetaUyu = Number(o.cashPesos || 0);
+    gavetaBrl = o.cashPesos && o.cashPesos > 0 && o.cashReais !== undefined ? Number(o.cashReais) : Number(o.expected || 0);
   }
-  rowWrap('  PIX', BRL(pixEsperado)).forEach((l) => out.push(l));
+  if (temValor(gavetaBrl)) linhasGaveta.push(['  Dinheiro (R$)', BRL(gavetaBrl)]);
+  if (temValor(gavetaUyu)) linhasGaveta.push(['  Dinheiro ($U)', formatarPesoUruguaio(gavetaUyu)]);
+  if (temValor(pixEsperado)) linhasGaveta.push(['  PIX', BRL(pixEsperado)]);
+  if (linhasGaveta.length > 0) {
+    out.push(center('GAVETAS'));
+    linhasGaveta.forEach(([l, r]) => rowWrap(l, r).forEach((x) => out.push(x)));
+  }
+  // Cartões (e outras formas que não são dinheiro/PIX) entram junto das
+  // gavetas para o Total geral fechar e ficar organizado
+  const linhasCartao: [string, string][] = [];
+  const nomesCartao: Record<string, string> = { debito: 'Débito', credito: 'Crédito' };
+  for (const k of ['debito', 'credito']) {
+    const v = Number(byMethod[k]) || 0;
+    if (temValor(v)) linhasCartao.push([`  ${nomesCartao[k]}`, BRL(v)]);
+  }
+  for (const [k, v] of Object.entries(byMethod)) {
+    if (['dinheiro', 'pix', 'debito', 'credito'].includes(k)) continue;
+    if (temValor(Number(v) || 0)) linhasCartao.push([`  ${k}`, BRL(Number(v))]);
+  }
+  if (linhasCartao.length > 0) {
+    out.push(center('CARTÕES'));
+    linhasCartao.forEach(([l, r]) => rowWrap(l, r).forEach((x) => out.push(x)));
+  }
   if (o.totalExpected !== undefined) rowWrap('Total geral', BRL(o.totalExpected)).forEach((l) => out.push(l));
-  if (o.informedBrl !== undefined || o.informedUyu !== undefined) {
-    rowWrap('INFORMADO EM REAIS', BRL(o.informedBrl ?? 0)).forEach((l) => out.push(l));
-    rowWrap('INFORMADO EM PESOS', formatarPesoUruguaio(o.informedUyu ?? 0)).forEach((l) => out.push(l));
-    if (o.informedPix !== undefined) rowWrap('INFORMADO PIX', BRL(o.informedPix ?? 0)).forEach((l) => out.push(l));
-  } else {
-    rowWrap('INFORMADO', BRL(o.informed)).forEach((l) => out.push(l));
-    if (o.informedUyu && o.informedUyu > 0) {
-      rowWrap('  contado em pesos', formatarPesoUruguaio(o.informedUyu)).forEach((l) => out.push(l));
-    }
-    if (o.informedPix !== undefined) rowWrap('  contado PIX', BRL(o.informedPix ?? 0)).forEach((l) => out.push(l));
-  }
-  if (o.diffBrl !== undefined || o.diffUyu !== undefined) {
-    const dBrl = Number(o.diffBrl || 0);
-    const dUyu = Number(o.diffUyu || 0);
-    rowWrap('DIFERENCA EM REAIS', `${dBrl >= 0 ? '+' : ''}${BRL(dBrl)}`).forEach((l) => out.push(l));
-    rowWrap('DIFERENCA EM PESOS', `${dUyu >= 0 ? '+' : '-'}${formatarPesoUruguaio(Math.abs(dUyu))}`).forEach((l) => out.push(l));
-  } else {
-    rowWrap('DIFERENCA', (o.diff >= 0 ? '+' : '') + BRL(o.diff)).forEach((l) => out.push(l));
-  }
-  if (o.informedPix !== undefined || o.diffPix !== undefined) {
-    const dPix = Number(o.diffPix ?? (Number(o.informedPix || 0) - pixEsperado));
-    rowWrap('DIFERENCA EM PIX', `${dPix >= 0 ? '+' : '-'}${BRL(Math.abs(dPix))}`).forEach((l) => out.push(l));
-  }
+  // Valores informados/diferença de conferência são só do sistema (tela e
+  // histórico), não saem no cupom impresso.
   if (o.driverTotal && o.driverTotal > 0) {
     const pend = o.driverBreakdown && o.driverBreakdown.length > 0
       ? o.driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0)
