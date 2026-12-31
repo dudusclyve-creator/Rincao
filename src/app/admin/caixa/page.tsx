@@ -139,17 +139,25 @@ function registerTotals(movs: any[], initial: number) {
   let trocosPix = 0, trocosDinheiro = 0;
   let cashDelta = 0;
   const byMethod: Record<string, number> = {};
+  // vendas brutas por forma de pagamento (antes de sangrias/trocos/taxas)
+  const salesByMethod: Record<string, number> = {};
   const add = (k: string, v: number) => {
     if (!v) return;
     const next = Math.round(((byMethod[k] || 0) + v) * 100) / 100;
     if (next === 0) delete byMethod[k];
     else byMethod[k] = next;
   };
+  const addSale = (k: string, v: number) => {
+    if (!v) return;
+    const next = Math.round(((salesByMethod[k] || 0) + v) * 100) / 100;
+    if (next === 0) delete salesByMethod[k];
+    else salesByMethod[k] = next;
+  };
   for (const m of movs) {
     const amount = Number(m.amount || 0);
     const cash = cashPortion(m);
     const parts = methodParts(m);
-    if (m.kind === 'venda') { vendas += amount; cashDelta += cash; parts.forEach((p) => add(p.method, p.amount)); }
+    if (m.kind === 'venda') { vendas += amount; cashDelta += cash; parts.forEach((p) => { add(p.method, p.amount); addSale(p.method, p.amount); }); }
     else if (m.kind === 'entrada' || m.kind === 'suprimento') { entradas += amount; cashDelta += cash; }
     else if (m.kind === 'sangria' || m.kind === 'saida') {
       // sangria/pagamento sai da forma usada (dinheiro, PIX ou dividido)
@@ -170,7 +178,7 @@ function registerTotals(movs: any[], initial: number) {
   return {
     vendas: round(vendas), entradas: round(entradas), saidas: round(saidas), taxas: round(taxas),
     trocosPix: round(trocosPix), trocosDinheiro: round(trocosDinheiro),
-    byMethod,
+    byMethod, salesByMethod,
     total: round(initial + vendas + entradas - saidas - taxas - trocosDinheiro),
     gaveta: round(initial + cashDelta),
   };
@@ -305,6 +313,29 @@ function dinheiroDasFormas(movs: any[], uyuPorReal: number) {
   return { reais: round(reais), pesos: round(pesos) };
 }
 
+// Gaveta PIX: vendas em PIX menos sangrias/saídas em PIX, trocos enviados em
+// PIX (byMethod.pix já desconta esses) e as taxas do Mercado Pago. A mesma
+// conta é feita no servidor no fechamento (expectedPixOf).
+function pixGavetaDe(byMethod: Record<string, number>, taxas: number, extra = 0) {
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return round((Number(byMethod.pix) || 0) - Number(taxas || 0) + Number(extra || 0));
+}
+
+// Vendas em dinheiro (bruto) separadas em reais e pesos uruguaios, para o
+// resumo "Vendas por pagamento" não somar as duas moedas.
+function vendasDinheiroPorMoeda(movs: any[], uyuPorReal: number) {
+  const cambio = uyuPorReal > 0 ? uyuPorReal : 10;
+  let reais = 0, pesos = 0;
+  for (const m of movs || []) {
+    if (m.kind !== 'venda') continue;
+    const p = parteDinheiroEmMoedas(m, cambio);
+    reais += p.reais;
+    pesos += p.pesos;
+  }
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return { reais: round(reais), pesos: round(pesos) };
+}
+
 // Mantém o nome do motoboy no motivo para o caixa reconhecer o que já foi pago.
 function driverPaymentReason(name: string, text: string) {
   const base = `Pagamento motoboy (${name})`;
@@ -431,9 +462,10 @@ function MovementItem({ m }: { m: any }) {
   );
 }
 
-function CloseModal({ data, driverTotal, driverPending, openTables, pendingReceivables, uyuPorReal, onClose, onConfirm, onEndTurno }: { data: any; driverTotal: number; driverPending: number; openTables: { count: number; total: number }; pendingReceivables: { count: number; total: number }; uyuPorReal: number; onClose: () => void; onConfirm: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void; onEndTurno: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => void }) {
+function CloseModal({ data, driverTotal, driverPending, openTables, pendingReceivables, uyuPorReal, onClose, onConfirm, onEndTurno }: { data: any; driverTotal: number; driverPending: number; openTables: { count: number; total: number }; pendingReceivables: { count: number; total: number }; uyuPorReal: number; onClose: () => void; onConfirm: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number, informedPix: number) => void; onEndTurno: (informed: number, tablePayment: string, informedBrl: number, informedUyu: number, informedPix: number) => void }) {
   const [informed, setInformed] = useState(0);
   const [informedUyu, setInformedUyu] = useState(0);
+  const [informedPix, setInformedPix] = useState(0);
   const [tablePayment, setTablePayment] = useState('dinheiro');
   // aviso obrigatório quando ainda há pedido a receber fora das mesas
   const [confirming, setConfirming] = useState<'close' | 'turno' | null>(null);
@@ -441,26 +473,31 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
 
   const totals = useMemo(() => registerTotals(data.open.movements, Number(data.open.initial || 0)), [data]);
   const byMethod = totals.byMethod;
+  const salesByMethod = totals.salesByMethod;
+  const vendasDinheiro = vendasDinheiroPorMoeda(data.open.movements || [], cambio);
 
-  // reais e pesos são conferidos separadamente, sem converter um no outro
+  // reais, pesos e PIX são conferidos separadamente, sem converter um no outro
   const contado = Math.round((informed + informedUyu / cambio) * 100) / 100;
   const dinheiro = dinheiroPorMoeda(data.open.movements, cambio, Number(data.open.initial || 0), Number(data.open.initialUyu || 0));
-  const formasDinheiro = dinheiroDasFormas(data.open.movements || [], cambio);
   const tableCash = tablePayment === 'dinheiro' ? openTables.total : 0;
+  const tablePix = tablePayment === 'pix' ? openTables.total : 0;
   const gavetaWithTables = Math.round((totals.gaveta + tableCash) * 100) / 100;
   const gavetaPesos = dinheiro.pesos;
   const gavetaReais = Math.round((dinheiro.reais + tableCash) * 100) / 100;
+  // Gaveta PIX: vendas PIX − sangrias PIX − trocos PIX − taxas MP (+ mesas pagas em PIX)
+  const pixEsperado = pixGavetaDe(byMethod, totals.taxas, tablePix);
   const totalWithTables = totals.total + openTables.total;
   const diff = Math.round((contado - gavetaWithTables) * 100) / 100;
   const diffBrl = Math.round((informed - gavetaReais) * 100) / 100;
   const diffUyu = Math.round((informedUyu - gavetaPesos) * 100) / 100;
+  const diffPix = Math.round((informedPix - pixEsperado) * 100) / 100;
   const initialUyu = Number(data.open.initialUyu || 0);
   const initialBrl = Math.max(0, Math.round((Number(data.open.initial || 0) - initialUyu / cambio) * 100) / 100);
-  const conferido = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005;
+  const conferido = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005 && Math.abs(diffPix) < 0.005;
   const attempt = (kind: 'close' | 'turno') => {
     if (pendingReceivables.count > 0) { setConfirming(kind); return; }
-    if (kind === 'close') onConfirm(contado, tablePayment, informed, informedUyu);
-    else onEndTurno(contado, tablePayment, informed, informedUyu);
+    if (kind === 'close') onConfirm(contado, tablePayment, informed, informedUyu, informedPix);
+    else onEndTurno(contado, tablePayment, informed, informedUyu, informedPix);
   };
 
   return (
@@ -482,7 +519,6 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial em reais</span><span className="text-white font-bold">{BRL(initialBrl)}</span></div>
               {initialUyu > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Valor inicial em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(initialUyu)}</span></div>}
-              <div className="flex justify-between text-xs"><span className="text-gray-400">Vendas (todas as formas)</span><span className="text-green-400 font-bold">+{BRL(totals.vendas)}</span></div>
               {totals.entradas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Suprimentos</span><span className="text-blue-400 font-bold">+{BRL(totals.entradas)}</span></div>}
               {totals.saidas > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Sangrias</span><span className="text-red-400 font-bold">-{BRL(totals.saidas)}</span></div>}
               {totals.trocosDinheiro > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Trocos em dinheiro</span><span className="text-red-400 font-bold">-{BRL(totals.trocosDinheiro)}</span></div>}
@@ -491,14 +527,26 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
               {openTables.count > 0 && (
                 <div className="flex justify-between text-xs"><span className="text-amber-400 font-bold">Mesas abertas (serão fechadas)</span><span className="text-amber-400 font-bold">+{BRL(openTables.total)}</span></div>
               )}
+              {/* Vendas fica depois das movimentações/sangrias e antes das gavetas */}
+              <div className="flex justify-between text-xs pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <span className="text-gray-300 font-bold">Vendas (todas as formas)</span><span className="text-green-400 font-black">+{BRL(totals.vendas)}</span>
+              </div>
+              <div className="pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">Gavetas <span className="normal-case tracking-normal font-bold text-gray-600">(já descontadas sangrias, trocos e taxas)</span></p>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-300 font-bold">Dinheiro em reais</span><span className="text-white font-black">{BRL(gavetaReais)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-300 font-bold">Dinheiro em pesos</span><span className="text-sky-400 font-black">{formatarPesoUruguaio(gavetaPesos)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-300 font-bold">PIX</span><span className={`font-black ${pixEsperado >= 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(pixEsperado)}</span>
+                  </div>
+                </div>
+              </div>
               <div className="flex justify-between text-xs pt-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                 <span className="text-gray-400">Total geral (todas as formas)</span><span className="text-gray-300 font-bold">{BRL(totalWithTables)}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-gray-300 font-bold">Gaveta em reais</span><span className="text-white font-black">{BRL(gavetaReais)}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-gray-300 font-bold">Gaveta em pesos</span><span className="text-sky-400 font-black">{formatarPesoUruguaio(gavetaPesos)}</span>
               </div>
               {driverPending > 0 && <div className="flex justify-between text-xs"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
             </div>
@@ -525,13 +573,13 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
           )}
 
           <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Por forma de pagamento</p>
+            <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Vendas por forma de pagamento <span className="normal-case tracking-normal font-bold text-gray-600">(bruto, antes das sangrias)</span></p>
             <div className="space-y-1.5">
               {PAYMENT_METHODS.map((p) => {
                 const Icon = p.icon;
-                const val = byMethod[p.id] || 0;
+                const val = salesByMethod[p.id] || 0;
                 if (val === 0) return null;
-                if (p.id === 'dinheiro' && formasDinheiro.pesos > 0) {
+                if (p.id === 'dinheiro' && vendasDinheiro.pesos > 0) {
                   // dinheiro recebido em reais e em pesos: linhas separadas, sem somar
                   return (
                     <div key={p.id} className="space-y-1">
@@ -540,14 +588,14 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
                           <Icon size={12} style={{ color: p.color }} />
                           <span className="text-xs text-gray-400">Dinheiro em reais</span>
                         </div>
-                        <span className="text-xs font-bold" style={{ color: p.color }}>{BRL(formasDinheiro.reais)}</span>
+                        <span className="text-xs font-bold" style={{ color: p.color }}>{BRL(vendasDinheiro.reais)}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <Icon size={12} style={{ color: '#38bdf8' }} />
                           <span className="text-xs text-gray-400">Dinheiro em pesos</span>
                         </div>
-                        <span className="text-xs font-bold" style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(formasDinheiro.pesos)}</span>
+                        <span className="text-xs font-bold" style={{ color: '#38bdf8' }}>{formatarPesoUruguaio(vendasDinheiro.pesos)}</span>
                       </div>
                     </div>
                   );
@@ -562,7 +610,7 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
                   </div>
                 );
               })}
-              {extraMethods(byMethod).map(([k, v]) => (
+              {extraMethods(salesByMethod).map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Wallet size={12} style={{ color: '#9ca3af' }} />
@@ -575,25 +623,32 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
           </div>
 
           <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
-            <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Dinheiro contado na gaveta</p>
+            <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-2">Conferência das gavetas</p>
             <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
               <span className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80' }}>Gaveta {BRL(gavetaReais)}</span>
               <span className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: 'rgba(59,130,246,0.12)', color: '#60a5fa' }}>Gaveta {formatarPesoUruguaio(gavetaPesos)}</span>
+              <span className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80' }}>Gaveta PIX {BRL(pixEsperado)}</span>
             </div>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-bold">R$</span>
               <input type="number" value={informed || ''} onChange={(e) => setInformed(Number(e.target.value))}
-                placeholder="0,00" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
+                placeholder="Dinheiro contado em reais" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
                 style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
             </div>
             <div className="relative mt-2">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-bold">$U</span>
               <input type="number" value={informedUyu || ''} onChange={(e) => setInformedUyu(Number(e.target.value))}
-                placeholder="Contado em pesos (opcional)" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
+                placeholder="Dinheiro contado em pesos (opcional)" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
+            </div>
+            <div className="relative mt-2">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-bold">R$</span>
+              <input type="number" value={informedPix || ''} onChange={(e) => setInformedPix(Number(e.target.value))}
+                placeholder="PIX conferido (na conta / comprovantes)" className="w-full pl-10 pr-3 py-3 rounded-xl text-sm font-bold outline-none transition-all duration-200 focus:border-rose-500/50"
                 style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: '#f0e8e0' }} />
             </div>
             {conferido && (
-              <p className="text-[10px] text-green-400 font-bold mt-1 px-1">Gaveta conferida, sem diferença.</p>
+              <p className="text-[10px] text-green-400 font-bold mt-1 px-1">Gavetas conferidas, sem diferença.</p>
             )}
             <div className="mt-2 space-y-1">
                 <div className="flex items-center justify-between px-1">
@@ -603,6 +658,10 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs text-gray-400">Contado em pesos</span>
                   <span className="text-sm font-black text-sky-400">{formatarPesoUruguaio(informedUyu)}</span>
+                </div>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs text-gray-400">Contado em PIX</span>
+                  <span className="text-sm font-black text-green-400">{BRL(informedPix)}</span>
                 </div>
                 <div className="flex items-center justify-between px-1 pt-1" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                   <span className="text-xs text-gray-400">Diferença em reais</span>
@@ -614,6 +673,12 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
                   <span className="text-xs text-gray-400">Diferença em pesos</span>
                   <span className={`text-sm font-black ${diffUyu >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                     {diffUyu >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyu))}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs text-gray-400">Diferença em PIX</span>
+                  <span className={`text-sm font-black ${diffPix >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {diffPix >= 0 ? '+' : '-'}{BRL(Math.abs(diffPix))}
                   </span>
                 </div>
               </div>
@@ -631,7 +696,7 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
               </div>
               <div className="flex gap-2">
                 <button onClick={() => setConfirming(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af' }}>Voltar</button>
-                <button onClick={() => { if (confirming === 'close') onConfirm(contado, tablePayment, informed, informedUyu); else onEndTurno(contado, tablePayment, informed, informedUyu); }}
+                <button onClick={() => { if (confirming === 'close') onConfirm(contado, tablePayment, informed, informedUyu, informedPix); else onEndTurno(contado, tablePayment, informed, informedUyu, informedPix); }}
                   className="flex-[2] py-2.5 rounded-xl text-xs font-bold text-black pdv-btn-hover"
                   style={{ background: 'linear-gradient(135deg, #fbbf24, #f59e0b)' }}>
                   {confirming === 'close' ? 'Fechar mesmo assim' : 'Encerrar mesmo assim'}
@@ -659,8 +724,8 @@ function CloseModal({ data, driverTotal, driverPending, openTables, pendingRecei
   );
 }
 
-function SuccessModal({ expectedBrl, expectedUyu, informedBrl, informedUyu, diffBrl, diffUyu, driverPending, closedTables, onClose, onPrint }: { expectedBrl: number; expectedUyu: number; informedBrl: number; informedUyu: number; diffBrl: number; diffUyu: number; driverPending: number; closedTables?: number; onClose: () => void; onPrint: () => void }) {
-  const ok = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005;
+function SuccessModal({ expectedBrl, expectedUyu, expectedPix, informedBrl, informedUyu, informedPix, diffBrl, diffUyu, diffPix, driverPending, closedTables, onClose, onPrint }: { expectedBrl: number; expectedUyu: number; expectedPix: number; informedBrl: number; informedUyu: number; informedPix: number; diffBrl: number; diffUyu: number; diffPix: number; driverPending: number; closedTables?: number; onClose: () => void; onPrint: () => void }) {
+  const ok = Math.abs(diffBrl) < 0.005 && Math.abs(diffUyu) < 0.005 && Math.abs(diffPix) < 0.005;
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm" onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl p-6 text-center" style={{ background: '#1e1828', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 25px 60px rgba(0,0,0,0.5)' }} onClick={(e) => e.stopPropagation()}>
@@ -669,13 +734,16 @@ function SuccessModal({ expectedBrl, expectedUyu, informedBrl, informedUyu, diff
         </div>
         <h3 className="text-base font-black text-white mb-1">{ok ? 'Caixa fechado!' : 'Caixa fechado com diferença'}</h3>
         <p className="text-xs text-gray-400 mb-4">
-          {ok ? 'Gaveta conferida, sem diferença.' : (
+          {ok ? 'Gavetas conferidas, sem diferença.' : (
             <span className="space-y-1 block">
               {Math.abs(diffBrl) >= 0.005 && (
                 <span className="block">Em reais: {diffBrl > 0 ? 'sobra' : 'falta'} de <span className={`font-black ${diffBrl > 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diffBrl))}</span></span>
               )}
               {Math.abs(diffUyu) >= 0.005 && (
                 <span className="block">Em pesos: {diffUyu > 0 ? 'sobra' : 'falta'} de <span className={`font-black ${diffUyu > 0 ? 'text-green-400' : 'text-red-400'}`}>{formatarPesoUruguaio(Math.abs(diffUyu))}</span></span>
+              )}
+              {Math.abs(diffPix) >= 0.005 && (
+                <span className="block">Em PIX: {diffPix > 0 ? 'sobra' : 'falta'} de <span className={`font-black ${diffPix > 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(Math.abs(diffPix))}</span></span>
               )}
             </span>
           )}
@@ -684,10 +752,13 @@ function SuccessModal({ expectedBrl, expectedUyu, informedBrl, informedUyu, diff
         <div className="space-y-1.5 mb-4">
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta em reais</span><span className="text-white font-bold">{BRL(expectedBrl)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(expectedUyu)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Gaveta PIX</span><span className="text-green-400 font-bold">{BRL(expectedPix)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Contado em reais</span><span className="text-white font-bold">{BRL(informedBrl)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Contado em pesos</span><span className="text-sky-400 font-bold">{formatarPesoUruguaio(informedUyu)}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Contado em PIX</span><span className="text-green-400 font-bold">{BRL(informedPix)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Diferença em reais</span><span className={`font-bold ${diffBrl >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diffBrl >= 0 ? '+' : ''}{BRL(diffBrl)}</span></div>
           <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Diferença em pesos</span><span className={`font-bold ${diffUyu >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diffUyu >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyu))}</span></div>
+          <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Diferença em PIX</span><span className={`font-bold ${diffPix >= 0 ? 'text-green-400' : 'text-red-400'}`}>{diffPix >= 0 ? '+' : '-'}{BRL(Math.abs(diffPix))}</span></div>
           {driverPending > 0 && <div className="flex justify-between text-xs px-2"><span className="text-gray-400">Taxas motoboy pendentes</span><span className="text-amber-400 font-bold">{BRL(driverPending)}</span></div>}
         </div>
         <div className="flex gap-2">
@@ -1077,13 +1148,18 @@ export default function Caixa() {
     const informed = h.informed || expected;
     const rate = Number(h.rate || h.initialRate || uyuPorReal) || 10;
     const dinheiro = dinheiroPorMoeda(h.movements || [], rate, Number(h.initial || 0), Number(h.initialUyu || 0));
-    const formas = dinheiroDasFormas(h.movements || [], rate);
+    const vendasDinheiro = vendasDinheiroPorMoeda(h.movements || [], rate);
     const byMethod: Record<string, number> = t.byMethod;
     const snapDay: any = (h as any).dayDelivery;
     const inicialUyu = Number(h.initialUyu || 0);
     const inicialBrl = Math.max(0, Math.round((Number(h.initial || 0) - inicialUyu / rate) * 100) / 100);
     const informadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
     const informadoBrl = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
+    // Gaveta PIX e conferência do PIX (sessões antigas podem não ter o contado)
+    const pixEsperado = Number(h.closeMeta?.expectedPix ?? h.expectedPix ?? pixGavetaDe(byMethod, taxas));
+    const temPix = h.closeMeta?.countedPix !== undefined || h.informedPix !== undefined;
+    const informadoPix = Number(h.closeMeta?.countedPix ?? h.informedPix ?? 0);
+    const diffPix = Number(h.closeMeta?.diffPix ?? h.diffPix ?? Math.round((informadoPix - pixEsperado) * 100) / 100);
     const text = cashReceiptText({
       store: 'Rincão Lanches', operator: h.operator,
       openedAt: new Date(h.openedAt).toLocaleString('pt-BR'),
@@ -1094,9 +1170,14 @@ export default function Caixa() {
       informedBrl: informadoBrl, informedUyu: informadoUyu,
       diffBrl: Math.round((informadoBrl - dinheiro.reais) * 100) / 100,
       diffUyu: Math.round((informadoUyu - dinheiro.pesos) * 100) / 100,
-      byMethod, width: '80mm', driverTotal: h.driverTotal || 0,
+      byMethod, salesByMethod: t.salesByMethod,
+      vendasDinheiroReais: vendasDinheiro.reais, vendasDinheiroPesos: vendasDinheiro.pesos,
+      expectedPix: pixEsperado,
+      informedPix: temPix ? informadoPix : undefined,
+      diffPix: temPix ? diffPix : undefined,
+      width: '80mm', driverTotal: h.driverTotal || 0,
       trocosPix: t.trocosPix,
-      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, dinheiroReais: formas.reais, dinheiroPesos: formas.pesos, uyuPorReal: rate,
+      cashReais: dinheiro.reais, cashPesos: dinheiro.pesos, uyuPorReal: rate,
       orderNumbers: (h as any).orderNumbers ?? sessionOrderNumbers(h),
       driverBreakdown: (h as any).driverBreakdown ?? driverBreakdown,
       deliveryDayCount: snapDay ? snapDay.count : dayDelivery.count,
@@ -1185,23 +1266,55 @@ export default function Caixa() {
     load();
   };
 
-  const closeCash = async (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => {
+  // Monta o resultado do fechamento para o SuccessModal e para a reimpressão.
+  // Se a resposta do servidor faltar, recalcula a Gaveta PIX localmente.
+  const buildCloseResult = (openData: any, r: any, informed: number, informedBrl: number, informedUyu: number, informedPix: number, tablePayment: string, extra: { driverTotal: number; driverPending: number }) => {
+    const tOpen = registerTotals(openData.movements || [], Number(openData.initial || 0));
+    const expectedPix = r?.expectedPix ?? pixGavetaDe(tOpen.byMethod, tOpen.taxas, tablePayment === 'pix' ? openTables.total : 0);
+    const countedPix = r?.informedPix ?? informedPix;
+    return {
+      ...openData,
+      movements: r?.movements ?? openData.movements,
+      closedAt: new Date().toISOString(),
+      expected: r?.expected ?? 0,
+      informed: r?.informed ?? informed,
+      diff: r?.diff ?? (informed - Number(openData.initial || 0)),
+      informedUyu: r?.informedUyu ?? informedUyu,
+      informedBrl: r?.informedBrl ?? informedBrl,
+      expectedBrl: r?.expectedBrl ?? 0,
+      expectedUyu: r?.expectedUyu ?? 0,
+      diffBrl: r?.diffBrl ?? 0,
+      diffUyu: r?.diffUyu ?? 0,
+      expectedPix: Number(expectedPix),
+      informedPix: Number(countedPix),
+      diffPix: r?.diffPix ?? Math.round((Number(countedPix) - Number(expectedPix)) * 100) / 100,
+      rate: r?.rate ?? uyuPorReal,
+      driverTotal: extra.driverTotal,
+      driverPending: extra.driverPending,
+      driverBreakdown,
+      orderNumbers: turnoOrderNumbers,
+      dayDelivery,
+      closedTables: r?.closedTables ?? 0,
+    };
+  };
+
+  const closeCash = async (informed: number, tablePayment: string, informedBrl: number, informedUyu: number, informedPix: number) => {
     const openData = data.open;
     const currentDriverTotal = driverTotal;
     const pending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
-    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, informedPix, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
     playCashSound();
     setShowCloseModal(false);
-    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, informedBrl: r?.informedBrl ?? informedBrl, expectedBrl: r?.expectedBrl ?? 0, expectedUyu: r?.expectedUyu ?? 0, diffBrl: r?.diffBrl ?? 0, diffUyu: r?.diffUyu ?? 0, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
+    setCloseResult(buildCloseResult(openData, r, informed, informedBrl, informedUyu, informedPix, tablePayment, { driverTotal: currentDriverTotal, driverPending: pending }));
     setOpenTables({ count: 0, total: 0 });
     await load();
   };
 
-  const endTurno = async (informed: number, tablePayment: string, informedBrl: number, informedUyu: number) => {
+  const endTurno = async (informed: number, tablePayment: string, informedBrl: number, informedUyu: number, informedPix: number) => {
     const openData = data.open;
     const currentDriverTotal = driverTotal;
     const pending = driverBreakdown.reduce((s, d) => s + Number(d.remaining || 0), 0);
-    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
+    const r = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'close', informed, informedBrl, informedUyu, informedPix, uyuPorReal, tablePayment }) }).then((x) => x.json()).catch(() => null);
     const t = await fetch('/api/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'new_turno' }) }).then((x) => x.json()).catch(() => null);
     playCashSound();
     if (t?.error) showToast(t.error, 'error', 6000);
@@ -1209,7 +1322,7 @@ export default function Caixa() {
     setShowCloseModal(false);
     setDriverTotal(0);
     setDriverBreakdown([]);
-    setCloseResult({ ...openData, movements: r?.movements ?? openData.movements, closedAt: new Date().toISOString(), expected: r?.expected ?? 0, informed: r?.informed ?? informed, diff: r?.diff ?? (informed - Number(openData.initial || 0)), informedUyu: r?.informedUyu ?? informedUyu, informedBrl: r?.informedBrl ?? informedBrl, expectedBrl: r?.expectedBrl ?? 0, expectedUyu: r?.expectedUyu ?? 0, diffBrl: r?.diffBrl ?? 0, diffUyu: r?.diffUyu ?? 0, rate: r?.rate ?? uyuPorReal, driverTotal: currentDriverTotal, driverPending: pending, driverBreakdown, orderNumbers: turnoOrderNumbers, dayDelivery, closedTables: r?.closedTables ?? 0 });
+    setCloseResult(buildCloseResult(openData, r, informed, informedBrl, informedUyu, informedPix, tablePayment, { driverTotal: currentDriverTotal, driverPending: pending }));
     setOpenTables({ count: 0, total: 0 });
     await load();
   };
@@ -1531,7 +1644,11 @@ export default function Caixa() {
                 saidas: totals.saidas + totals.trocosDinheiro, taxas: totals.taxas, expected: totals.gaveta, totalExpected: totals.total, informed: totals.gaveta, diff: 0,
                 expectedBrl: dinheiroGaveta.reais, expectedUyu: dinheiroGaveta.pesos,
                 informedBrl: dinheiroGaveta.reais, informedUyu: dinheiroGaveta.pesos, diffBrl: 0, diffUyu: 0,
-                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, dinheiroReais: dinheiroFormas.reais, dinheiroPesos: dinheiroFormas.pesos, uyuPorReal, trocosPix: totals.trocosPix,
+                cashReais: dinheiroGaveta.reais, cashPesos: dinheiroGaveta.pesos, uyuPorReal, trocosPix: totals.trocosPix,
+                salesByMethod: totals.salesByMethod,
+                vendasDinheiroReais: vendasDinheiroPorMoeda(data.open.movements || [], cambio).reais,
+                vendasDinheiroPesos: vendasDinheiroPorMoeda(data.open.movements || [], cambio).pesos,
+                expectedPix: pixGavetaDe(byMethod, totals.taxas),
                 byMethod, width: '80mm', orderNumbers: turnoOrderNumbers, driverBreakdown,
                 deliveryDayCount: dayDelivery.count, driverDay: dayDelivery.drivers,
                 movements: data.open.movements || [],
@@ -1567,17 +1684,19 @@ export default function Caixa() {
               const expected = t.gaveta;
               const informed = h.informed ?? expected;
               const isExpanded = historyOpen === h.id;
-              const storedByMethod = h.closeMeta?.byMethod && typeof h.closeMeta.byMethod === 'object' ? h.closeMeta.byMethod : null;
-              const byMethodH: Record<string, number> = storedByMethod
-                ? Object.fromEntries(Object.entries(storedByMethod).map(([k, v]) => [k, Number(v) || 0]))
-                : t.byMethod;
+              const salesByMethodH = t.salesByMethod;
               const rateH = Number(h.initialRate || uyuPorReal) || 10;
               const dinheiroH = dinheiroPorMoeda(h.movements || [], rateH, Number(h.initial || 0), Number(h.initialUyu || 0));
-              const formasH = dinheiroDasFormas(h.movements || [], rateH);
+              const vendasDinheiroH = vendasDinheiroPorMoeda(h.movements || [], rateH);
               const contadoUyu = Number(h.closeMeta?.countedUyu ?? h.informedUyu ?? 0);
               const contadoReais = Number(h.closeMeta?.countedBrl ?? h.informedBrl ?? informed);
               const diffReaisH = Math.round((contadoReais - dinheiroH.reais) * 100) / 100;
               const diffUyuH = Math.round((contadoUyu - dinheiroH.pesos) * 100) / 100;
+              // Gaveta PIX e conferência do PIX (sessões antigas podem não ter o contado)
+              const pixEsperadoH = Number(h.closeMeta?.expectedPix ?? pixGavetaDe(t.byMethod, taxas));
+              const temPixH = h.closeMeta?.countedPix !== undefined || h.informedPix !== undefined;
+              const contadoPixH = Number(h.closeMeta?.countedPix ?? h.informedPix ?? 0);
+              const diffPixH = Number(h.closeMeta?.diffPix ?? Math.round((contadoPixH - pixEsperadoH) * 100) / 100);
               const ordersH = sessionOrders(h);
               const ordersCountH = ordersH.length;
 
@@ -1605,9 +1724,6 @@ export default function Caixa() {
                           <p className="text-gray-500 font-bold">Inicial</p><p className="text-white font-black">{BRL(h.initial || 0)}</p>
                           {Number(h.initialUyu || 0) > 0 && <p className="text-[10px] font-bold text-sky-400">+ {formatarPesoUruguaio(Number(h.initialUyu))}</p>}
                         </div>
-                        <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                          <p className="text-gray-500 font-bold">Vendas</p><p className="text-green-400 font-black">{BRL(vendas)}</p>
-                        </div>
                         {entradas > 0 && <div className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.03)' }}>
                           <p className="text-gray-500 font-bold">Suprimentos</p><p className="text-blue-400 font-black">{BRL(entradas)}</p>
                         </div>}
@@ -1622,34 +1738,56 @@ export default function Caixa() {
                         </div>}
                       </div>
                       <JustifiedMovements movements={h.movements || []} />
-                      <div className="flex flex-wrap gap-1.5">
-                        {PAYMENT_METHODS.map((p) => {
-                          const val = byMethodH[p.id] || 0;
-                          if (val === 0) return null;
-                          const Icon = p.icon;
-                          if (p.id === 'dinheiro' && formasH.pesos > 0) {
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">Vendas por pagamento <span className="normal-case tracking-normal font-bold text-gray-600">(bruto, antes das sangrias)</span></p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {PAYMENT_METHODS.map((p) => {
+                            const val = salesByMethodH[p.id] || 0;
+                            if (val === 0) return null;
+                            const Icon = p.icon;
+                            if (p.id === 'dinheiro' && vendasDinheiroH.pesos > 0) {
+                              return (
+                                <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
+                                  <Icon size={8} />Dinheiro em reais: {BRL(vendasDinheiroH.reais)}
+                                </span>
+                              );
+                            }
                             return (
                               <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
-                                <Icon size={8} />Dinheiro em reais: {BRL(formasH.reais)}
+                                <Icon size={8} />{p.label}: {BRL(val)}
                               </span>
                             );
-                          }
-                          return (
-                            <span key={p.id} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${p.color}15`, color: p.color }}>
-                              <Icon size={8} />{p.label}: {BRL(val)}
+                          })}
+                          {vendasDinheiroH.pesos > 0 && (
+                            <span className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
+                              <Coins size={8} />Dinheiro em pesos: {formatarPesoUruguaio(vendasDinheiroH.pesos)}
                             </span>
-                          );
-                        })}
-                        {formasH.pesos > 0 && (
-                          <span className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
-                            <Coins size={8} />Dinheiro em pesos: {formatarPesoUruguaio(formasH.pesos)}
-                          </span>
-                        )}
-                        {extraMethods(byMethodH).map(([k, v]) => (
-                          <span key={k} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.06)', color: '#d1d5db' }}>
-                            {k}: {BRL(v)}
-                          </span>
-                        ))}
+                          )}
+                          {extraMethods(salesByMethodH).map(([k, v]) => (
+                            <span key={k} className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'rgba(255,255,255,0.06)', color: '#d1d5db' }}>
+                              {k}: {BRL(v)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      {/* Vendas logo antes das gavetas */}
+                      <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                        <div className="flex items-center justify-between text-xs pb-1.5 mb-1.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                          <span className="text-gray-300 font-bold">Vendas (todas as formas)</span>
+                          <span className="text-green-400 font-black">{BRL(vendas)}</span>
+                        </div>
+                        <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1.5">Gavetas <span className="normal-case tracking-normal font-bold text-gray-600">(já descontadas sangrias, trocos e taxas)</span></p>
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-gray-300 font-bold">Dinheiro em reais</span><span className="text-white font-black">{BRL(dinheiroH.reais)}</span>
+                          </div>
+                          <div className="flex justify-between text-xs">
+                            <span className="text-gray-300 font-bold">Dinheiro em pesos</span><span className="text-sky-400 font-black">{formatarPesoUruguaio(dinheiroH.pesos)}</span>
+                          </div>
+                          <div className="flex justify-between text-xs">
+                            <span className="text-gray-300 font-bold">PIX</span><span className={`font-black ${pixEsperadoH >= 0 ? 'text-green-400' : 'text-red-400'}`}>{BRL(pixEsperadoH)}</span>
+                          </div>
+                        </div>
                       </div>
                       <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
                         <div className="flex items-center justify-between mb-2">
@@ -1800,10 +1938,13 @@ export default function Caixa() {
                         <div className="flex items-center gap-2 text-[11px] flex-wrap">
                           <span className="text-gray-400">Gaveta em reais: <span className="text-white font-bold">{BRL(dinheiroH.reais)}</span></span>
                           <span className="text-gray-400">Gaveta em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(dinheiroH.pesos)}</span></span>
+                          <span className="text-gray-400">Gaveta PIX: <span className="text-green-400 font-bold">{BRL(pixEsperadoH)}</span></span>
                           <span className="text-gray-400">Contado em reais: <span className="text-white font-bold">{BRL(contadoReais)}</span></span>
                           <span className="text-gray-400">Contado em pesos: <span className="text-sky-400 font-bold">{formatarPesoUruguaio(contadoUyu)}</span></span>
+                          {temPixH && <span className="text-gray-400">Contado em PIX: <span className="text-green-400 font-bold">{BRL(contadoPixH)}</span></span>}
                           <span className={`font-bold ${diffReaisH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. reais: {diffReaisH >= 0 ? '+' : ''}{BRL(diffReaisH)}</span>
                           <span className={`font-bold ${diffUyuH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. pesos: {diffUyuH >= 0 ? '+' : '-'}{formatarPesoUruguaio(Math.abs(diffUyuH))}</span>
+                          {temPixH && <span className={`font-bold ${diffPixH >= 0 ? 'text-green-400' : 'text-red-400'}`}>Dif. PIX: {diffPixH >= 0 ? '+' : '-'}{BRL(Math.abs(diffPixH))}</span>}
                         </div>
                         <button onClick={(e) => { e.stopPropagation(); printClose(h); }} className="px-2 py-1 rounded-lg text-[10px] font-bold pdv-hover shrink-0 ml-2" style={{ background: 'rgba(255,255,255,0.06)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)' }}>
                           <span className="inline-flex items-center gap-1"><Printer size={11} /> Imprimir</span>
@@ -1819,7 +1960,7 @@ export default function Caixa() {
       )}
 
       {showCloseModal && <CloseModal data={data} driverTotal={driverTotal} driverPending={driverPending} openTables={openTables} pendingReceivables={{ count: receivables.length, total: receivableTotal }} uyuPorReal={uyuPorReal} onClose={() => setShowCloseModal(false)} onConfirm={closeCash} onEndTurno={endTurno} />}
-      {closeResult && <SuccessModal expectedBrl={Number(closeResult.expectedBrl ?? 0)} expectedUyu={Number(closeResult.expectedUyu ?? 0)} informedBrl={Number(closeResult.informedBrl ?? 0)} informedUyu={Number(closeResult.informedUyu ?? 0)} diffBrl={Number(closeResult.diffBrl ?? 0)} diffUyu={Number(closeResult.diffUyu ?? 0)} driverPending={closeResult.driverPending ?? 0} closedTables={closeResult.closedTables ?? 0} onClose={() => setCloseResult(null)} onPrint={() => { printClose(closeResult); setCloseResult(null); }} />}
+      {closeResult && <SuccessModal expectedBrl={Number(closeResult.expectedBrl ?? 0)} expectedUyu={Number(closeResult.expectedUyu ?? 0)} expectedPix={Number(closeResult.expectedPix ?? 0)} informedBrl={Number(closeResult.informedBrl ?? 0)} informedUyu={Number(closeResult.informedUyu ?? 0)} informedPix={Number(closeResult.informedPix ?? 0)} diffBrl={Number(closeResult.diffBrl ?? 0)} diffUyu={Number(closeResult.diffUyu ?? 0)} diffPix={Number(closeResult.diffPix ?? 0)} driverPending={closeResult.driverPending ?? 0} closedTables={closeResult.closedTables ?? 0} onClose={() => setCloseResult(null)} onPrint={() => { printClose(closeResult); setCloseResult(null); }} />}
 
       {/* Modal Motoboys */}
       {showDriverModal && (

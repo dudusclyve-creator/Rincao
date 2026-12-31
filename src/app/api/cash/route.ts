@@ -100,6 +100,14 @@ function byMethodNet(movs: any[]): Record<string, number> {
   return acc;
 }
 
+// Gaveta PIX: vendas em PIX menos sangrias/saídas em PIX, trocos enviados em
+// PIX e as taxas do Mercado Pago (que saem do PIX). Mesma regra da tela.
+function expectedPixOf(movs: any[]): number {
+  const net = byMethodNet(movs)['pix'] || 0;
+  const taxas = (movs || []).filter((m) => m.kind === 'taxa').reduce((s, m) => s + Number(m.amount || 0), 0);
+  return Math.round((net - taxas) * 100) / 100;
+}
+
 // Esperado total (todas as formas) e esperado em dinheiro (gaveta).
 // A gaveta é o que o operador conta no fechamento; taxas e PIX não entram nela.
 function expectedOf(initial: number, movements: { kind: string; method: string; amount: number }[]) {
@@ -402,6 +410,7 @@ export async function POST(req: Request) {
     const rate = Math.max(0.01, Number(b.uyuPorReal) || 10);
     const countedBrl = Math.max(0, Number(b.informedBrl ?? b.informed ?? 0));
     const countedUyu = Math.max(0, Number(b.informedUyu || 0));
+    const countedPix = Math.round(Math.max(0, Number(b.informedPix ?? b.countedPix ?? 0)) * 100) / 100;
     const informed = Math.round((countedBrl + countedUyu / rate) * 100) / 100;
     const justification = String(b.justification || '').trim();
 
@@ -421,19 +430,24 @@ export async function POST(req: Request) {
     const esperado = expectedCashByCurrency(open.initial, initialUyu, rate, movements);
     const diffBrl = Math.round((countedBrl - esperado.reais) * 100) / 100;
     const diffUyu = Math.round((countedUyu - esperado.pesos) * 100) / 100;
+    const expectedPix = expectedPixOf(movements);
+    const diffPix = Math.round((countedPix - expectedPix) * 100) / 100;
     const r = await prisma.cashRegister.update({ where: { id: open.id }, data: { status: 'fechado', closedAt: new Date(), informed, expected } });
     const byMethod = byMethodNet(movements);
     const closeMeta = {
       countedBrl: Math.round(countedBrl * 100) / 100,
       countedUyu: Math.round(countedUyu * 100) / 100,
+      countedPix,
       rate,
       informed,
       expectedCash: expected,
       expectedBrl: esperado.reais,
       expectedUyu: esperado.pesos,
+      expectedPix,
       diffCash: cashDiff,
       diffBrl,
       diffUyu,
+      diffPix,
       byMethod,
       justification,
       at: new Date().toISOString(),
@@ -448,9 +462,11 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({
       ...r, expected, totalExpected, informed, diff: informed - expected,
-      informedBrl: closeMeta.countedBrl, informedUyu: closeMeta.countedUyu, rate,
+      informedBrl: closeMeta.countedBrl, informedUyu: closeMeta.countedUyu,
+      informedPix: closeMeta.countedPix, rate,
       expectedBrl: closeMeta.expectedBrl, expectedUyu: closeMeta.expectedUyu,
-      diffBrl: closeMeta.diffBrl, diffUyu: closeMeta.diffUyu,
+      expectedPix: closeMeta.expectedPix,
+      diffBrl: closeMeta.diffBrl, diffUyu: closeMeta.diffUyu, diffPix: closeMeta.diffPix,
       cashExpected: expected, cashDiff, justification,
       vendas, movements, closedTables: closed.closedTables, closedTableSales: closed.sales,
     });
